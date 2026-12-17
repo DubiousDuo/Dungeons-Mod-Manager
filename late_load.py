@@ -1,6 +1,7 @@
 """Load UE4SS.dll into Minecraft Dungeons after it has had time to reach the menu.
 
-usage: late_load.py <path to UE4SS.dll> [seconds to wait] [--on-key] [--map-fix] [--world-fix] [--keep-alive] [--undo-hooks]
+usage: late_load.py <path to UE4SS.dll> [seconds to wait] [--on-key] [--map-fix] [--world-fix] [--keep-alive] [--undo-hooks] [--at-lobby]
+  --at-lobby    load when the lobby (camp) has loaded, instead of after a time; F8 still loads it by hand
   --undo-hooks  test mode: after UE4SS starts, put the game code back as it was
 
 With --map-fix it first adds one missing check to the running game (the files on disk
@@ -431,6 +432,82 @@ def undo_hooks(h, start, original):
     print("game code put back - safe to load a map now", flush=True)
 
 
+class Region(C.Structure):
+    _fields_ = [("base", C.c_void_p), ("allocation", C.c_void_p), ("allocation_protect", W.DWORD),
+                ("partition", W.WORD), ("size", C.c_size_t), ("state", W.DWORD), ("protect", W.DWORD),
+                ("type", W.DWORD)]
+
+
+def name_indices(h, text):
+    """The numbers the game's name table gives this word (any case of its first letter).
+
+    A UE 4.22 name entry is: number * 2, a pointer, then the text. So the number sits 16 bytes before the word."""
+    Query = proto("VirtualQueryEx", C.c_size_t, W.HANDLE, C.c_void_p, C.c_void_p, C.c_size_t)
+    words = {(w + "\0").encode() for w in (text, text.lower())}
+    found, address, region = set(), 0x10000, Region()
+    while address < 0x7FFFFFFF0000 and Query(h, address, C.byref(region), C.sizeof(region)):
+        base, size = region.base or 0, region.size
+        # the name table is ordinary private memory: committed, readable and writable
+        if region.state == 0x1000 and region.type == 0x20000 and region.protect == 0x04:
+            for start in range(0, size, 0x1000000):
+                block = read(h, base + start, min(0x1000000 + 32, size - start))
+                if not block:
+                    continue
+                for word in words:
+                    at = block.find(word, 16)
+                    while at >= 0:
+                        number = struct.unpack_from("<I", block, at - 16)[0]
+                        if at % 8 == 0 and number and not number & 1:
+                            found.add(number >> 1)
+                        at = block.find(word, at + 1)
+        address = base + size
+    return found
+
+
+def wait_for_lobby(h, pid):
+    """Watch level loads until the lobby's. Returns the world fix's counters, or None if F8 was pressed first."""
+    key_down = C.WinDLL("user32").GetAsyncKeyState
+    key_down(0x77)  # forget any earlier press
+    print("game found. UE4SS loads by itself once you are in the camp (or press F8).", flush=True)
+    counters, message, seen, lobby = None, None, 0, set()
+    while True:
+        if find_pid() != pid:
+            sys.exit("game closed before UE4SS was loaded")
+        if key_down(0x77) & 0x8000:
+            print("F8 pressed - loading UE4SS", flush=True)
+            return counters
+        if not counters:  # the game unpacks itself as it starts: try until its code is there
+            latest, counters = apply_world_fix(h)
+            if latest != message:
+                message = latest
+                print("watching level loads:", message, flush=True)
+        else:
+            raw = read(h, counters, DATA_SIZE)
+            loads = struct.unpack_from("<I", raw)[0] if raw else 0
+            if loads > seen:
+                seen = loads
+                time.sleep(2)  # let the new level get its name in
+                raw = read(h, counters, DATA_SIZE) or raw
+                world = struct.unpack_from("<7Q", raw, 0x40 + 0x40 * ((loads - 1) & 3))[2]
+                name = read(h, world + 0x18, 4)
+                number = struct.unpack("<I", name)[0] if name else 0
+                if number not in lobby:
+                    lobby |= name_indices(h, "Lobby")
+                print(time.strftime("%H:%M:%S"), f"level load {loads}: name {number}, the lobby is {sorted(lobby)}", flush=True)
+                if number in lobby:
+                    print("lobby loaded - loading UE4SS in 5 seconds", flush=True)
+                    time.sleep(5)
+                    return counters
+        time.sleep(0.5)
+
+
+def open_game(pid):
+    h = OpenProcess(0x0C3A, False, pid)  # thread create, VM operation/read/write, query, suspend
+    if not h:
+        fail("OpenProcess")
+    return h
+
+
 def main():
     flags = {a for a in sys.argv[1:] if a.startswith("--")}
     args = [a for a in sys.argv[1:] if a not in flags]
@@ -443,7 +520,11 @@ def main():
         if time.time() > deadline:
             sys.exit("gave up: game never started")
         time.sleep(1)
-    if "--on-key" in flags:
+    h = counters = None
+    if "--at-lobby" in flags:
+        h = open_game(pid)
+        counters = wait_for_lobby(h, pid)
+    elif "--on-key" in flags:
         print("game found. Press F8 once you are inside the map you want to mod.", flush=True)
         key_down = C.WinDLL("user32").GetAsyncKeyState
         key_down(0x77)  # forget any earlier press
@@ -458,13 +539,10 @@ def main():
     if find_pid() != pid:
         sys.exit("game closed before UE4SS could be loaded")
 
-    h = OpenProcess(0x0C3A, False, pid)  # thread create, VM operation/read/write, query, suspend
-    if not h:
-        fail("OpenProcess")
+    h = h or open_game(pid)
     if "--map-fix" in flags:
         print("map load fix:", apply_fix(h), flush=True)
-    counters = None
-    if "--world-fix" in flags:
+    if "--world-fix" in flags and not counters:
         message, counters = apply_world_fix(h)
         print("missing world fix:", message, flush=True)
     shutdown = None

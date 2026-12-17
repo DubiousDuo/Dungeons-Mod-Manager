@@ -16,7 +16,7 @@
 </style>
 <h1>Dungeons Mod Manager</h1>
 <p><button id="launch">Launch</button>
-  &nbsp; load Lua mods after <input id="wait" type="number" min="5" max="600" style="width:5em"> seconds</p>
+  &nbsp; <small>Lua mods load once you are in the camp. F8 loads them by hand.</small></p>
 <p id="message"></p>
 <div id="nogame" hidden>
   <p>Minecraft Dungeons was not found. Paste the path of its folder (the one named MinecraftDungeons):</p>
@@ -61,7 +61,6 @@ async function refresh() {
   $("ue4ss").textContent = state.ue4ss ? "" : "(UE4SS is not installed)";
   $("launch").disabled = state.running;
   $("launch").textContent = state.running ? "Game is running" : "Launch";
-  if (document.activeElement !== $("wait")) $("wait").value = state.wait;
   list($("paks"), state.paks, "pak");
   list($("lua"), state.lua, "lua");
 }
@@ -73,7 +72,7 @@ async function add(files) {
   }
 }
 
-$("launch").onclick = () => post("/launch", JSON.stringify({ wait: Number($("wait").value) || 45 }));
+$("launch").onclick = () => post("/launch", "{}");
 $("setgame").onclick = () => post("/game", JSON.stringify({ folder: $("folder").value }));
 $("file").onchange = event => add([...event.target.files]).then(() => event.target.value = "");
 const drop = $("drop");

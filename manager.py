@@ -21,7 +21,7 @@ HERE = Path(__file__).resolve().parent
 SETTINGS = HERE / "settings.json"
 EXE = "Dungeons-Win64-Shipping.exe"
 STEAM_ID = "1672970"
-FIXES = ["--map-fix", "--world-fix", "--keep-alive"]
+FIXES = ["--map-fix", "--world-fix", "--keep-alive", "--at-lobby"]
 # what UE4SS ships with: not the player's mods
 BUILT_IN = {"shared", "Keybinds", "BPModLoaderMod", "BPML_GenericFunctions", "CheatManagerEnablerMod",
             "ConsoleCommandsMod", "ConsoleEnablerMod", "SplitScreenMod", "LineTraceMod", "ActorDumperMod",
@@ -169,7 +169,7 @@ class Game:
 
     # ---- starting the game
 
-    def launch(self, wait):
+    def launch(self):
         if running():
             raise Problem("The game is already running.")
         with_lua = any(m["on"] for m in self.lua_mods())
@@ -184,11 +184,11 @@ class Game:
                     raise Problem("Delete or rename dwmapi.dll in the game's Win64 folder: it crashes the game.")
                 self.proxy.rename(off)
                 note = " Renamed dwmapi.dll to dwmapi.dll.off, which would have crashed the game."
-            subprocess.Popen([sys.executable, "-I", str(HERE / "late_load.py"), str(dll), str(wait), *FIXES],
+            subprocess.Popen([sys.executable, "-I", str(HERE / "late_load.py"), str(dll), "0", *FIXES],
                              creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0))
         os.startfile(f"steam://rungameid/{STEAM_ID}")
         if with_lua:
-            return f"Starting. Lua mods load {wait} seconds after the game appears; leave the new window open." + note
+            return "Starting. Lua mods load once you are in the camp; leave the new window open." + note
         return "Starting without Lua mods: none are turned on."
 
 
@@ -235,7 +235,7 @@ def state():
         return {"game": None}
     game = Game(root)
     return {"game": str(root), "paks": game.pak_mods(), "lua": game.lua_mods(),
-            "ue4ss": (game.ue4ss / "UE4SS.dll").is_file(), "running": running(), "wait": settings().get("wait", 45)}
+            "ue4ss": (game.ue4ss / "UE4SS.dll").is_file(), "running": running()}
 
 
 def act(path, query, body):
@@ -257,9 +257,7 @@ def act(path, query, body):
         (game.set_pak if asked["kind"] == "pak" else game.set_lua)(asked["name"], bool(asked["on"]))
         return f"{asked['name']} {'on' if asked['on'] else 'off'}." + (" Takes effect next start." if running() else "")
     if path == "/launch":
-        wait = max(5, min(600, int(asked.get("wait", 45))))
-        save_settings(wait=wait)
-        return game.launch(wait)
+        return game.launch()
     raise Problem("Unknown action.")
 
 
