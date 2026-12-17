@@ -13,6 +13,7 @@ PyInstaller (`python -m pip install pyinstaller pywebview`). The `.exe` includes
 [PSF licence](https://docs.python.org/3/license.html).
 
 - Turns `.pak` mods (in `Paks\~mods`) and UE4SS Lua mods on and off.
+- **Open Mod Folder** shows either kind's folder in Explorer.
 - Adds mods from a `.pak` or `.zip`.
 - Warns when two enabled `.pak` mods replace the same files, and says which the game should use.
 - A Lua mod can make enchantments Powerful or common with a `rarity.txt` in its folder (`129 powerful`, one per line); `129 powerful +1` also adds a point to each level's price.

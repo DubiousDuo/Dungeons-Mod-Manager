@@ -178,6 +178,18 @@ class Game:
             (self.lua / name / "enabled.txt").touch()
         return "Added " + ", ".join([n[:-4] for n in paks] + list(lua))
 
+    def open_folder(self, kind):
+        """Show the .pak or Lua mods folder in Explorer. Only these two: the page cannot name a path."""
+        if kind == "pak":
+            folder = self.paks
+            folder.mkdir(parents=True, exist_ok=True)
+        elif kind == "lua" and self.lua.is_dir():
+            folder = self.lua
+        else:
+            raise Problem("There is no Lua mods folder yet: press Install UE4SS first.")
+        os.startfile(folder)
+        return f"Opened {folder}"
+
     # ---- UE4SS
 
     def install_ue4ss(self, data=None):
@@ -330,6 +342,8 @@ def act(path, query, body):
             raise Problem("Close the game first.")
         return game.install_ue4ss()
     asked = json.loads(body)
+    if path == "/open":
+        return game.open_folder(asked.get("kind"))
     if path == "/toggle":
         (game.set_pak if asked["kind"] == "pak" else game.set_lua)(asked["name"], bool(asked["on"]))
         return f"{asked['name']} {'on' if asked['on'] else 'off'}." + (" Takes effect next start." if running() else "")

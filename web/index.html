@@ -15,6 +15,7 @@
   #message { min-height: 1.5em; color: #e7c65a; }
   .conflict { border: 1px solid #8a742c; border-radius: 6px; padding: 8px 12px; margin-bottom: 8px; overflow-wrap: anywhere; }
   #file { margin: 8px 0; }
+  button.open { font-size: 13px; font-weight: 400; padding: 3px 10px; margin-left: 10px; }
   .conflict ul { text-align: left; margin: 4px 0 0; padding-left: 18px; color: #9d99aa; font-size: 13px; }
 </style>
 <h1>Dungeons Mod Manager</h1>
@@ -27,8 +28,8 @@
 </div>
 <div id="drop">Drop a .pak or .zip here, or<br><input id="file" type="file" accept=".pak,.zip" multiple>
   <br><small>Lua mods are programs with the same access to your PC as you. Only add ones you trust.</small></div>
-<h2>Pak mods</h2><div id="conflicts"></div><div id="paks"></div>
-<h2>Lua mods</h2>
+<h2>Pak mods <button class="open" id="openpak">Open Mod Folder</button></h2><div id="conflicts"></div><div id="paks"></div>
+<h2>Lua mods <button class="open" id="openlua">Open Mod Folder</button></h2>
 <p id="ue4ss" hidden>Lua mods need UE4SS, which is not installed.
   <button id="getue4ss">Install UE4SS</button>
   <br><small>Downloads the official 4.0.0 release (8 MB) from GitHub. MIT licence.</small></p>
@@ -86,6 +87,7 @@ async function refresh() {
   if (!state.game) return;
   $("where").textContent = "Game: " + state.game;
   $("ue4ss").hidden = state.ue4ss;
+  $("openlua").hidden = !state.ue4ss;
   $("launch").disabled = state.running;
   $("launch").textContent = state.running ? "Game is running" : "Launch";
   warn(state.conflicts);
@@ -101,6 +103,8 @@ async function add(files) {
 }
 
 $("getue4ss").onclick = () => { say("Downloading UE4SS…"); post("/ue4ss", "{}"); };
+$("openpak").onclick = () => post("/open", JSON.stringify({ kind: "pak" }));
+$("openlua").onclick = () => post("/open", JSON.stringify({ kind: "lua" }));
 $("launch").onclick = () => post("/launch", "{}");
 $("setgame").onclick = () => post("/game", JSON.stringify({ folder: $("folder").value }));
 $("file").onchange = event => add([...event.target.files]).then(() => event.target.value = "");
