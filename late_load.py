@@ -602,6 +602,57 @@ def open_game(pid):
     return h
 
 
+# Where the game looks up whether an enchantment is Powerful: mov rax,[table] / movzx ecx,cl / mov rcx,[rax+rcx*8] /
+# movzx eax,byte [rcx+2] / ret. The table has one entry per enchantment; in it, byte 2 is 1 for Powerful and byte 3
+# is the enchantment's own number.
+RARITY_AT = 0xA62A60
+RARITY_CODE = (bytes.fromhex("488B05"), bytes.fromhex("0FB6C9488B0CC80FB64102C3"))
+RARITIES = {"common": 0, "powerful": 1}
+
+
+def read_rarities(mods):
+    """{enchantment number: 0 or 1} from the rarity.txt of every Lua mod that is switched on."""
+    wanted, listed = {}, {}
+    try:
+        for line in open(os.path.join(mods, "mods.txt"), encoding="utf-8-sig", errors="replace"):
+            name, colon, on = line.split(";")[0].partition(":")
+            if colon:
+                listed[name.strip().lower()] = on.strip() == "1"
+    except OSError:
+        pass
+    for name in sorted(os.listdir(mods)) if os.path.isdir(mods) else []:
+        folder = os.path.join(mods, name)
+        file = os.path.join(folder, "rarity.txt")
+        if not os.path.isfile(file) or not (os.path.exists(os.path.join(folder, "enabled.txt"))
+                                            or listed.get(name.lower())):
+            continue
+        for line in open(file, encoding="utf-8-sig", errors="replace"):
+            words = line.split("#")[0].lower().split()
+            if len(words) == 2 and words[0].isdigit() and words[1] in RARITIES and int(words[0]) < 256:
+                wanted[int(words[0])] = RARITIES[words[1]]
+    return wanted
+
+
+def apply_rarities(h, wanted):
+    """Change the game's list of enchantments as asked. Nothing is written unless it looks exactly as expected."""
+    base = next((b for name, b, size in module_list(h) if name.lower() == EXE.lower()), None)
+    code = base and read(h, base + RARITY_AT, 19)
+    if not code or code[:3] != RARITY_CODE[0] or code[7:] != RARITY_CODE[1]:
+        return "skipped: this is not the game version it was made for"
+    table = number_at(h, base + RARITY_AT + 7 + struct.unpack("<i", code[3:7])[0])
+    changed = 0
+    for number, rarity in wanted.items():
+        entry = number_at(h, table + number * 8) if pointer_like(table) else 0
+        now = read(h, entry + 2, 2) if pointer_like(entry) else None
+        if not now or now[0] > 1 or now[1] != number:
+            return f"skipped: enchantment {number} was not where expected"
+        if now[0] != rarity:
+            if not Write(h, entry + 2, bytes([rarity]), 1, None):
+                return f"failed for enchantment {number}"
+            changed += 1
+    return f"{changed} changed, {len(wanted) - changed} already as asked"
+
+
 def announce(notice, log, started, loaded):
     """Tell the player when the mods are running. UE4SS starts every Lua mod, then writes "Event loop start"."""
     while loaded and time.time() - started < 90:
@@ -654,6 +705,12 @@ def main():
         sys.exit("game closed before UE4SS could be loaded")
 
     h = h or open_game(pid)
+    try:
+        wanted = read_rarities(os.path.join(os.path.dirname(dll), "Mods"))
+        if wanted:
+            print("enchantment rarity:", apply_rarities(h, wanted), flush=True)
+    except OSError as problem:
+        print("enchantment rarity: could not read the mods:", problem, flush=True)
     if "--map-fix" in flags:
         print("map load fix:", apply_fix(h), flush=True)
     counters = None
