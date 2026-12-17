@@ -5,10 +5,11 @@
 For the Steam version of Minecraft Dungeons, on Windows.
 
 Put `DungeonsModManager.exe` in a folder of its own and run it: it keeps `settings.json` and `loader.log` beside
-itself. The page opens in your browser; closing the black window stops the manager.
+itself. It opens in its own window; closing that stops the manager. On a PC without Microsoft's WebView2 (some older
+Windows 10 setups) it opens in your browser instead, with a small box that closes it.
 
-To run it from the source instead, install Python 3 and run `Mod Manager.bat`. `build.bat` builds the `.exe` with
-PyInstaller (`python -m pip install pyinstaller`). The `.exe` includes Python, under the
+To run it from the source instead, install Python 3, `python -m pip install pywebview`, and run `Mod Manager.bat`. `build.bat` builds the `.exe` with
+PyInstaller (`python -m pip install pyinstaller pywebview`). The `.exe` includes Python, under the
 [PSF licence](https://docs.python.org/3/license.html).
 
 - Turns `.pak` mods (in `Paks\~mods`) and UE4SS Lua mods on and off.

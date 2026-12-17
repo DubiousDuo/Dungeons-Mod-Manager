@@ -1,9 +1,11 @@
 """Dungeons Mod Manager: turn .pak and Lua mods on and off, add new ones, and start the game.
 
-Standard library only. A small web page served to this PC alone (127.0.0.1). Turning a mod off renames or removes a
+Standard library only, apart from the window. A small web page served to this PC alone (127.0.0.1) and shown in its own window (by
+pywebview, using Windows' Edge engine), or in the browser where that cannot be done. Turning a mod off renames or removes a
 marker; nothing is ever deleted except UE4SS's own empty "enabled.txt".
 """
 import argparse
+import ctypes
 import hashlib
 import io
 import json
@@ -235,7 +237,7 @@ class Game:
                              creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0))
         os.startfile(f"steam://rungameid/{STEAM_ID}")
         if with_lua:
-            return "Starting. Lua mods load on the main menu; leave the new window open." + note
+            return "Starting. Lua mods load on the main menu." + ("" if FROZEN else " Leave the new window open.") + note
         return "Starting without Lua mods: none are turned on."
 
 
@@ -279,7 +281,8 @@ def read_zip(stem, data):
 
 def running():
     try:
-        out = subprocess.run(["tasklist", "/FI", f"IMAGENAME eq {EXE}", "/NH"], capture_output=True, text=True).stdout
+        out = subprocess.run(["tasklist", "/FI", f"IMAGENAME eq {EXE}", "/NH"], capture_output=True, text=True,
+                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout     # no flashing console
     except OSError:
         return False
     return EXE.lower() in out.lower()
@@ -365,26 +368,58 @@ class Handler(BaseHTTPRequestHandler):
         self.send(200, "application/json", json.dumps(reply).encode())
 
 
+def has_webview2():
+    """Whether the Edge engine that draws the window is here. Windows 11 and an updated Windows 10 have it."""
+    import winreg
+    key = r"Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+    for hive, path in ((winreg.HKEY_LOCAL_MACHINE, "SOFTWARE\\WOW6432Node\\"), (winreg.HKEY_LOCAL_MACHINE, "SOFTWARE\\"),
+                       (winreg.HKEY_CURRENT_USER, "Software\\")):
+        try:
+            with winreg.OpenKey(hive, path + key) as found:
+                if winreg.QueryValueEx(found, "pv")[0] not in ("", "0.0.0.0"):
+                    return True
+        except OSError:
+            pass
+    return False
+
+
+def show_window(address):
+    """The page in a window of its own, until it is closed. False if that cannot be done here."""
+    try:
+        if not has_webview2():
+            return False
+        import webview
+        webview.create_window("Dungeons Mod Manager", address, width=820, height=900, min_size=(520, 420),
+                              background_color="#17161c")
+        webview.start(gui="edgechromium")
+    except Exception as error:      # anything at all: the browser still works
+        print("no window:", error, flush=True)
+        return False
+    return True
+
+
 def main():
     if sys.argv[1:2] == ["--load"]:
         import late_load
         del sys.argv[1]
         return late_load.run()
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--port", type=int, default=8766)
-    parser.add_argument("--no-browser", action="store_true")
+    parser.add_argument("--port", type=int, default=0)          # 0: any free one, so two copies never collide
+    parser.add_argument("--browser", action="store_true", help="use the browser, not a window")
+    parser.add_argument("--no-browser", action="store_true", help="only serve the page")
     args = parser.parse_args()
-    address = f"http://127.0.0.1:{args.port}/"
-    try:
-        server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
-    except OSError:
-        if not args.no_browser:
-            webbrowser.open(address)        # most likely it is already open: show that one
-        sys.exit(f"Port {args.port} is in use. Is the manager already open? {address}")
-    print("Dungeons Mod Manager:", address, "(close this window to stop)")
-    if not args.no_browser:
-        threading.Timer(0.5, webbrowser.open, [address]).start()
-    server.serve_forever()
+    server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
+    address = f"http://127.0.0.1:{server.server_port}/"
+    print("Dungeons Mod Manager:", address)
+    if args.no_browser:
+        return server.serve_forever()
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    if not args.browser and show_window(address):
+        return                                                  # the window was closed: so is the manager
+    webbrowser.open(address)
+    # closing a browser tab does not stop a program, so leave something on screen that does
+    ctypes.windll.user32.MessageBoxW(None, f"Dungeons Mod Manager is open in your browser:\n{address}\n\n"
+                                     "Press OK to close it.", "Dungeons Mod Manager", 0x40)
 
 
 if __name__ == "__main__":
