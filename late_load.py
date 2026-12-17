@@ -572,8 +572,7 @@ def wait_for_lobby(h):
                           + (f", now watching {len(spots)} places" if spots else ""), flush=True)
                     next_search = time.time() + (90 if spots else 10)
             if found:
-                print(time.strftime("%H:%M:%S"), "lobby loaded - loading UE4SS in 10 seconds", flush=True)
-                time.sleep(10)
+                print(time.strftime("%H:%M:%S"), "lobby loaded - loading UE4SS", flush=True)
                 return
             time.sleep(0.5)
     finally:
