@@ -1,5 +1,7 @@
 # Dungeons Mod Manager
 
+*Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.*
+
 For the Steam version of Minecraft Dungeons. Needs Python 3 on Windows. Run `Mod Manager.bat`.
 
 - Turns `.pak` mods (in `Paks\~mods`) and UE4SS Lua mods on and off.
