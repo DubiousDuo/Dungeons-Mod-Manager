@@ -8,6 +8,8 @@ For the Steam version of Minecraft Dungeons. Needs Python 3 on Windows. Run `Mod
   by hand), because loading it at startup crashes this game, and patches the running game so that level changes survive. The files on disk are not
   changed by the patches.
 
+A banner over the game says when the mods are still loading and when they are ready.
+
 UE4SS is not included. **Install UE4SS** downloads the official 4.0.0 release from GitHub, checks it, and puts it in
 `Dungeons\Binaries\Win64\ue4ss` without its `dwmapi.dll`.
 
