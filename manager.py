@@ -4,6 +4,7 @@ Standard library only. A small web page served to this PC alone (127.0.0.1). Tur
 marker; nothing is ever deleted except UE4SS's own empty "enabled.txt".
 """
 import argparse
+import hashlib
 import io
 import json
 import os
@@ -11,6 +12,7 @@ import re
 import subprocess
 import sys
 import threading
+import urllib.request
 import webbrowser
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -27,6 +29,9 @@ BUILT_IN = {"shared", "Keybinds", "BPModLoaderMod", "BPML_GenericFunctions", "Ch
             "ConsoleCommandsMod", "ConsoleEnablerMod", "SplitScreenMod", "LineTraceMod", "ActorDumperMod",
             "jsbLuaProfilerMod"}
 MAX_UPLOAD = 1 << 30
+# the official release this was worked out on, and what GitHub says its contents add up to
+UE4SS_URL = "https://github.com/UE4SS-RE/RE-UE4SS/releases/download/v4.0.0/UE4SS_v4.0.0.zip"
+UE4SS_SHA256 = "251ad0d1381a241750e036f5918cbf2b5d7ec58ebc608cb2dd09d459d0c81e45"
 
 
 class Problem(Exception):
@@ -151,7 +156,7 @@ class Game:
         if not paks and not lua:
             raise Problem("Nothing in there looks like a mod.")
         if lua and not self.ue4ss.is_dir():
-            raise Problem("That is a Lua mod, and UE4SS is not installed.")
+            raise Problem("That is a Lua mod: press Install UE4SS first.")
         taken = [n for n in paks if (self.paks / n).exists() or (self.paks / (n + "disabled")).exists()]
         taken += [n for n in lua if (self.lua / n).exists()]
         if taken:
@@ -166,6 +171,44 @@ class Game:
                 target.write_bytes(content)
             (self.lua / name / "enabled.txt").touch()
         return "Added " + ", ".join([n[:-4] for n in paks] + list(lua))
+
+    # ---- UE4SS
+
+    def install_ue4ss(self, data=None):
+        """Put the official release in ue4ss, without the dwmapi.dll that would load it at startup.
+
+        Files already there are kept, so mods and settings survive."""
+        if (self.ue4ss / "UE4SS.dll").is_file():
+            raise Problem("UE4SS is already installed.")
+        if data is None:
+            data = download(UE4SS_URL)
+        if hashlib.sha256(data).hexdigest() != UE4SS_SHA256:
+            raise Problem("The download is not the file expected, so it was not installed. Try again.")
+        archive = zipfile.ZipFile(io.BytesIO(data))
+        names = [n for n in archive.namelist() if not n.endswith("/")]
+        dll = next((n for n in names if n.split("/")[-1] == "UE4SS.dll"), None)
+        if dll is None:
+            raise Problem("There is no UE4SS.dll in that download.")
+        prefix = dll[: -len("UE4SS.dll")]
+        files = {}
+        for name in names:
+            path = name[len(prefix):]
+            if not name.startswith(prefix) or path.lower() == "dwmapi.dll":
+                continue
+            if any(p in ("", ".", "..") or ":" in p or "\\" in p for p in path.split("/")):
+                raise Problem("That download has unsafe file paths.")
+            files[path] = archive.read(name)
+        # the setting the level changes were tested with
+        ini = files.get("UE4SS-settings.ini")
+        if ini:
+            files["UE4SS-settings.ini"] = re.sub(rb"(?m)^(bUseUObjectArrayCache[ \t]*=[ \t]*)\w+", rb"\g<1>true", ini)
+        # UE4SS.dll last: it is what marks the install as finished
+        for path in sorted(files, key=lambda p: p == "UE4SS.dll"):
+            target = self.ue4ss / path
+            if not target.exists():
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(files[path])
+        return "UE4SS 4.0.0 installed. Lua mods can be added now."
 
     # ---- starting the game
 
@@ -190,6 +233,15 @@ class Game:
         if with_lua:
             return "Starting. Lua mods load once you are in the camp; leave the new window open." + note
         return "Starting without Lua mods: none are turned on."
+
+
+def download(url):
+    try:
+        request = urllib.request.Request(url, headers={"User-Agent": "DungeonsModManager"})
+        with urllib.request.urlopen(request, timeout=60) as reply:
+            return reply.read(100 << 20)
+    except OSError as error:
+        raise Problem(f"Could not download it: {error}")
 
 
 def read_zip(stem, data):
@@ -252,6 +304,10 @@ def act(path, query, body):
     game = Game(root)
     if path == "/install":
         return game.install(query["name"][0], body)
+    if path == "/ue4ss":
+        if running():
+            raise Problem("Close the game first.")
+        return game.install_ue4ss()
     asked = json.loads(body)
     if path == "/toggle":
         (game.set_pak if asked["kind"] == "pak" else game.set_lua)(asked["name"], bool(asked["on"]))
