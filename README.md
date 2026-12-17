@@ -14,6 +14,7 @@ PyInstaller (`python -m pip install pyinstaller pywebview`). The `.exe` includes
 
 - Turns `.pak` mods (in `Paks\~mods`) and UE4SS Lua mods on and off.
 - Adds mods from a `.pak` or `.zip`.
+- Warns when two enabled `.pak` mods replace the same files, and says which the game should use.
 - A Lua mod can make enchantments Powerful or common with a `rarity.txt` in its folder (`129 powerful`, one per line); `129 powerful +1` also adds a point to each level's price.
 - A Lua mod can let enchantments be upgraded past level III with a `maxlevel.txt` in its folder holding the number (`5`). The game has numeral art only up to III.
   Applied on Launch, for this game version only.

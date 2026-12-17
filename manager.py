@@ -21,6 +21,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+import paks
+
 FROZEN = getattr(sys, "frozen", False)      # running as the built .exe
 HERE = Path(__file__).resolve().parent      # the manager's own files; in the .exe, where they get unpacked to
 HOME = Path(sys.executable).resolve().parent if FROZEN else HERE     # what is kept between runs goes here
@@ -303,7 +305,9 @@ def state():
     if not root:
         return {"game": None}
     game = Game(root)
-    return {"game": str(root), "paks": game.pak_mods(), "lua": game.lua_mods(),
+    found = game.pak_mods()
+    return {"game": str(root), "paks": found, "lua": game.lua_mods(),
+            "conflicts": paks.conflicts(game.paks, [m["name"] for m in found if m["on"]]),
             "ue4ss": (game.ue4ss / "UE4SS.dll").is_file(), "running": running()}
 
 

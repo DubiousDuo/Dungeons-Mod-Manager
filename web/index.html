@@ -13,6 +13,8 @@
   #drop { border: 2px dashed #45414f; border-radius: 8px; padding: 22px; text-align: center; }
   #drop.over { border-color: #43a862; }
   #message { min-height: 1.5em; color: #e7c65a; }
+  .conflict { border: 1px solid #8a742c; border-radius: 6px; padding: 8px 12px; margin-bottom: 8px; overflow-wrap: anywhere; }
+  .conflict ul { margin: 4px 0 0; padding-left: 18px; color: #9d99aa; font-size: 13px; }
 </style>
 <h1>Dungeons Mod Manager</h1>
 <p><button id="launch">Launch</button>
@@ -24,7 +26,7 @@
 </div>
 <div id="drop">Drop a .pak or .zip here, or <input id="file" type="file" accept=".pak,.zip" multiple>
   <br><small>Lua mods are programs with the same access to your PC as you. Only add ones you trust.</small></div>
-<h2>Pak mods</h2><div id="paks"></div>
+<h2>Pak mods</h2><div id="conflicts"></div><div id="paks"></div>
 <h2>Lua mods</h2>
 <p id="ue4ss" hidden>Lua mods need UE4SS, which is not installed.
   <button id="getue4ss">Install UE4SS</button>
@@ -57,6 +59,26 @@ function list(box, mods, kind) {
   if (!mods.length) box.textContent = "None installed.";
 }
 
+// two paks holding the same file: the game only uses one of them
+function warn(conflicts) {
+  $("conflicts").replaceChildren(...conflicts.map(clash => {
+    const box = document.createElement("div"), text = document.createElement("div"),
+          more = document.createElement("details"), title = document.createElement("summary"),
+          files = document.createElement("ul");
+    const names = clash.paks.slice(0, -1).join(", ") + " and " + clash.paks.at(-1);
+    box.className = "conflict";
+    text.textContent = `⚠ ${names} replace ${clash.count === 1 ? "the same file" : "some of the same files"}. ` +
+      `For ${clash.count === 1 ? "it" : "those"}, the game should use ${clash.winner}.`;
+    title.textContent = clash.count === 1 ? "Show the file" : `Show the ${clash.count} files`;
+    const shown = clash.files.map(path => path.replace("Dungeons/Content/", ""));
+    if (clash.count > shown.length) shown.push(`and ${clash.count - shown.length} more`);
+    files.append(...shown.map(line => Object.assign(document.createElement("li"), { textContent: line })));
+    more.append(title, files);
+    box.append(text, more);
+    return box;
+  }));
+}
+
 async function refresh() {
   const state = await (await fetch("/state")).json();
   $("nogame").hidden = !!state.game;
@@ -65,6 +87,7 @@ async function refresh() {
   $("ue4ss").hidden = state.ue4ss;
   $("launch").disabled = state.running;
   $("launch").textContent = state.running ? "Game is running" : "Launch";
+  warn(state.conflicts);
   list($("paks"), state.paks, "pak");
   list($("lua"), state.lua, "lua");
 }
