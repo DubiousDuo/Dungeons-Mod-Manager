@@ -85,6 +85,23 @@ def find_game():
     return None
 
 
+def game_folder(chosen):
+    """The game's folder, given it, the folder it is in, or any folder inside it. None if it is none of those."""
+    return next((f for f in (chosen, chosen / "MinecraftDungeons", *chosen.parents) if is_game(f)), None)
+
+
+window = None       # the manager's own window; None while the page is in a browser
+
+
+def pick_folder():
+    """The folder chosen in Windows' own dialog, or None if it was closed."""
+    if not window:
+        raise Problem("Paste the folder's path instead.")
+    import webview
+    chosen = window.create_file_dialog(webview.FileDialog.FOLDER)
+    return chosen[0] if chosen else None
+
+
 class Game:
     def __init__(self, root):
         self.root = Path(root)
@@ -315,7 +332,7 @@ def running():
 def state():
     root = find_game()
     if not root:
-        return {"game": None}
+        return {"game": None, "browse": window is not None}
     game = Game(root)
     found = game.pak_mods()
     return {"game": str(root), "paks": found, "lua": game.lua_mods(),
@@ -325,9 +342,12 @@ def state():
 
 def act(path, query, body):
     """One button press. Returns the message to show."""
-    if path == "/game":
-        folder = Path(json.loads(body)["folder"].strip().strip('"'))
-        if not is_game(folder):
+    if path in ("/game", "/browse"):
+        chosen = pick_folder() if path == "/browse" else json.loads(body)["folder"].strip().strip('"')
+        if chosen is None:
+            return ""
+        folder = game_folder(Path(chosen))
+        if not folder:
             raise Problem("That is not the MinecraftDungeons folder.")
         save_settings(game=str(folder))
         return "Game folder saved."
@@ -413,14 +433,16 @@ def has_webview2():
 
 def show_window(address):
     """The page in a window of its own, until it is closed. False if that cannot be done here."""
+    global window
     try:
         if not has_webview2():
             return False
         import webview
-        webview.create_window("Dungeons Mod Manager", address, width=820, height=900, min_size=(520, 420),
+        window = webview.create_window("Dungeons Mod Manager", address, width=820, height=900, min_size=(520, 420),
                               background_color="#17161c")
         webview.start(gui="edgechromium")
     except Exception as error:      # anything at all: the browser still works
+        window = None
         print("no window:", error, flush=True)
         return False
     return True

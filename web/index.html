@@ -19,13 +19,17 @@
   .conflict ul { text-align: left; margin: 4px 0 0; padding-left: 18px; color: #9d99aa; font-size: 13px; }
 </style>
 <h1>Dungeons Mod Manager</h1>
+<div class="found" hidden>
 <p><button id="launch">Launch</button></p>
 <p><small>Lua mods load on the main menu. F8 loads them by hand.</small></p>
+</div>
 <p id="message"></p>
 <div id="nogame" hidden>
-  <p>Minecraft Dungeons was not found. Paste the path of its folder (the one named MinecraftDungeons):</p>
+  <p>Minecraft Dungeons was not found. Choose its folder (the one named MinecraftDungeons), or paste its path.</p>
+  <p><button id="browse">Browse...</button></p>
   <input id="folder" style="width:70%"> <button id="setgame">Use it</button>
 </div>
+<div class="found" hidden>
 <div id="drop">Drop a .pak or .zip here, or<br><input id="file" type="file" accept=".pak,.zip" multiple>
   <br><small>Lua mods are programs with the same access to your PC as you. Only add ones you trust.</small></div>
 <h2>Pak mods <button class="open" id="openpak">Open Mod Folder</button></h2><div id="conflicts"></div><div id="paks"></div>
@@ -35,6 +39,7 @@
   <br><small>Downloads the official 4.0.0 release (8 MB) from GitHub. MIT licence.</small></p>
 <div id="lua"></div>
 <p><small id="where"></small></p>
+</div>
 <script>
 const $ = id => document.getElementById(id);
 const say = text => $("message").textContent = text;
@@ -84,6 +89,8 @@ function warn(conflicts) {
 async function refresh() {
   const state = await (await fetch("/state")).json();
   $("nogame").hidden = !!state.game;
+  for (const part of document.querySelectorAll(".found")) part.hidden = !state.game;
+  $("browse").hidden = !state.browse;
   if (!state.game) return;
   $("where").textContent = "Game: " + state.game;
   $("ue4ss").hidden = state.ue4ss;
@@ -106,6 +113,7 @@ $("getue4ss").onclick = () => { say("Downloading UE4SS…"); post("/ue4ss", "{}"
 $("openpak").onclick = () => post("/open", JSON.stringify({ kind: "pak" }));
 $("openlua").onclick = () => post("/open", JSON.stringify({ kind: "lua" }));
 $("launch").onclick = () => post("/launch", "{}");
+$("browse").onclick = () => post("/browse", "{}");
 $("setgame").onclick = () => post("/game", JSON.stringify({ folder: $("folder").value }));
 $("file").onchange = event => add([...event.target.files]).then(() => event.target.value = "");
 const drop = $("drop");
