@@ -23,7 +23,7 @@ HERE = Path(__file__).resolve().parent
 SETTINGS = HERE / "settings.json"
 EXE = "Dungeons-Win64-Shipping.exe"
 STEAM_ID = "1672970"
-FIXES = ["--map-fix", "--world-fix", "--keep-alive", "--at-lobby"]
+FIXES = ["--map-fix", "--world-fix", "--keep-alive", "--at-menu"]
 # what UE4SS ships with: not the player's mods
 BUILT_IN = {"shared", "Keybinds", "BPModLoaderMod", "BPML_GenericFunctions", "CheatManagerEnablerMod",
             "ConsoleCommandsMod", "ConsoleEnablerMod", "SplitScreenMod", "LineTraceMod", "ActorDumperMod",
@@ -231,7 +231,7 @@ class Game:
                              creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0))
         os.startfile(f"steam://rungameid/{STEAM_ID}")
         if with_lua:
-            return "Starting. Lua mods load once you are in the camp; leave the new window open." + note
+            return "Starting. Lua mods load on the main menu; leave the new window open." + note
         return "Starting without Lua mods: none are turned on."
 
 

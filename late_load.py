@@ -1,7 +1,8 @@
 """Load UE4SS.dll into Minecraft Dungeons after it has had time to reach the menu.
 
-usage: late_load.py <path to UE4SS.dll> [seconds to wait] [--on-key] [--map-fix] [--world-fix] [--keep-alive] [--undo-hooks] [--at-lobby]
+usage: late_load.py <path to UE4SS.dll> [seconds to wait] [--on-key] [--map-fix] [--world-fix] [--keep-alive] [--undo-hooks] [--at-lobby] [--at-menu]
   --at-lobby    load when the lobby (camp) has loaded, instead of after a time; F8 still loads it by hand
+  --at-menu     the same, but load as soon as the main menu is there
   --undo-hooks  test mode: after UE4SS starts, put the game code back as it was
 
 With --map-fix it first adds one missing check to the running game (the files on disk
@@ -530,7 +531,7 @@ def still_running(h):
     return bool(get(h, C.byref(code))) and code.value == 259
 
 
-def wait_for_lobby(h):
+def wait_for_lobby(h, at_menu=False):
     """Wait until the lobby's level has loaded, or F8. Only reads: changing the game's code this early crashes it.
 
     Searching all of memory is slow, so it is done until the main menu's level turns up. After that only the places
@@ -540,7 +541,8 @@ def wait_for_lobby(h):
     priority = proto("SetPriorityClass", W.BOOL, W.HANDLE, W.DWORD)
     me = proto("GetCurrentProcess", W.HANDLE)()
     priority(me, 0x4000)  # below normal: the game comes first
-    print("game found. UE4SS loads by itself once you are in the camp (or press F8).", flush=True)
+    goal = "on the main menu" if at_menu else "in the camp"
+    print(f"game found. UE4SS loads by itself once you are {goal} (or press F8).", flush=True)
     names, spots, next_search = {}, [], time.time() + 20
     try:
         while True:
@@ -563,16 +565,16 @@ def wait_for_lobby(h):
                         names[word] = {n for n in names[word] if n > 1000}
                 levels = names["Lobby"] | names["Menu"]
                 where = find_object(h, levels, names["World"]) if levels and names["World"] else None
-                if where and number_at(h, where + 0x18) in names["Lobby"]:
+                if where and (at_menu or number_at(h, where + 0x18) in names["Lobby"]):
                     found = where
                 else:
                     if where and not spots and names["Lobby"]:
                         spots = module_pointers(h, where)
-                    print(time.strftime("%H:%M:%S"), f"not in the camp yet (looked for {time.time() - began:.1f}s)"
+                    print(time.strftime("%H:%M:%S"), f"not {goal} yet (looked for {time.time() - began:.1f}s)"
                           + (f", now watching {len(spots)} places" if spots else ""), flush=True)
                     next_search = time.time() + (90 if spots else 10)
             if found:
-                print(time.strftime("%H:%M:%S"), "lobby loaded - loading UE4SS", flush=True)
+                print(time.strftime("%H:%M:%S"), "level loaded - loading UE4SS", flush=True)
                 return
             time.sleep(0.5)
     finally:
@@ -599,11 +601,11 @@ def main():
             sys.exit("gave up: game never started")
         time.sleep(1)
     h = None
-    if "--at-lobby" in flags:
+    if flags & {"--at-lobby", "--at-menu"}:
         watcher = OpenProcess(0x0410, False, pid)  # query and read only
         if not watcher:
             fail("OpenProcess")
-        wait_for_lobby(watcher)
+        wait_for_lobby(watcher, "--at-menu" in flags)
     elif "--on-key" in flags:
         print("game found. Press F8 once you are inside the map you want to mod.", flush=True)
         key_down = C.WinDLL("user32").GetAsyncKeyState
