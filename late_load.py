@@ -663,23 +663,63 @@ def apply_prices(h, base, extra):
     return "prices changed" if read(h, site, len(patch)) == patch else "prices skipped: write failed"
 
 
+# The three places that call a level III enchantment finished ("is it maxed", "can it be upgraded" and the upgrade
+# itself). Each is cmp dword [enchantments + slot*8 + 4], 3: the slot's level. Only that last byte is changed.
+LEVEL_CHECKS = ((0xAF8CAF, "837CD004"), (0xAEB965, "837CE804"), (0xAEF3EE, "837CF004"))
+MOST_LEVELS = 10
+
+
+def apply_max_level(h, base, level):
+    """Let enchantments be upgraded as far as this level."""
+    spots = []
+    for at, start in LEVEL_CHECKS:
+        code = read(h, base + at, 5)
+        if not code or code[:4] != bytes.fromhex(start) or not 3 <= code[4] <= MOST_LEVELS:
+            return "top level skipped: the game code there is not what was expected"
+        spots.append((base + at + 4, code[4]))
+    for spot, now in spots:
+        if now != level:
+            old = W.DWORD()
+            if not Protect(h, spot, 1, 0x40, C.byref(old)) or not Write(h, spot, bytes([level]), 1, None):
+                return "top level skipped: the game code could not be written"
+            Protect(h, spot, 1, old.value, C.byref(old))
+            Flush(h, spot, 1)
+    return f"enchantments go up to level {level}"
+
+
+def mod_files(mods, name):
+    """The file of this name in every Lua mod that is switched on."""
+    listed = {}
+    try:
+        for line in open(os.path.join(mods, "mods.txt"), encoding="utf-8-sig", errors="replace"):
+            mod, colon, on = line.split(";")[0].partition(":")
+            if colon:
+                listed[mod.strip().lower()] = on.strip() == "1"
+    except OSError:
+        pass
+    for mod in sorted(os.listdir(mods)) if os.path.isdir(mods) else []:
+        folder = os.path.join(mods, mod)
+        file = os.path.join(folder, name)
+        if os.path.isfile(file) and (os.path.exists(os.path.join(folder, "enabled.txt")) or listed.get(mod.lower())):
+            yield file
+
+
+def read_max_level(mods):
+    """The highest level asked for by a maxlevel.txt (a line with just the number), or None."""
+    asked = []
+    for file in mod_files(mods, "maxlevel.txt"):
+        for line in open(file, encoding="utf-8-sig", errors="replace"):
+            word = line.split("#")[0].strip()
+            if word.isdigit() and 3 <= int(word) <= MOST_LEVELS:
+                asked.append(int(word))
+    return max(asked, default=None)
+
+
 def read_rarities(mods):
     """{enchantment number: (0 or 1 for Powerful, extra points a level)} from the rarity.txt of every Lua mod that
     is switched on."""
-    wanted, listed = {}, {}
-    try:
-        for line in open(os.path.join(mods, "mods.txt"), encoding="utf-8-sig", errors="replace"):
-            name, colon, on = line.split(";")[0].partition(":")
-            if colon:
-                listed[name.strip().lower()] = on.strip() == "1"
-    except OSError:
-        pass
-    for name in sorted(os.listdir(mods)) if os.path.isdir(mods) else []:
-        folder = os.path.join(mods, name)
-        file = os.path.join(folder, "rarity.txt")
-        if not os.path.isfile(file) or not (os.path.exists(os.path.join(folder, "enabled.txt"))
-                                            or listed.get(name.lower())):
-            continue
+    wanted = {}
+    for file in mod_files(mods, "rarity.txt"):
         for line in open(file, encoding="utf-8-sig", errors="replace"):
             words = line.split("#")[0].lower().split()
             if len(words) in (2, 3) and words[0].isdigit() and words[1] in RARITIES and int(words[0]) < 256:
@@ -766,6 +806,10 @@ def main():
         wanted = read_rarities(os.path.join(os.path.dirname(dll), "Mods"))
         if wanted:
             print("enchantment rarity:", apply_rarities(h, wanted), flush=True)
+        top = read_max_level(os.path.join(os.path.dirname(dll), "Mods"))
+        if top:
+            base = next((b for name, b, size in module_list(h) if name.lower() == EXE.lower()), None)
+            print("enchantment levels:", apply_max_level(h, base, top) if base else "skipped", flush=True)
     except OSError as problem:
         print("enchantment rarity: could not read the mods:", problem, flush=True)
     if "--map-fix" in flags:
