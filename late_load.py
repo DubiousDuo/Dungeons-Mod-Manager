@@ -460,16 +460,15 @@ def pointer_like(value):
 def name_indices(h, texts):
     """{word: the numbers the game's name table gives it (either case of its first letter)}.
 
-    A UE 4.22 name entry is: number * 2, a pointer, then the text."""
+    A name entry in this game (seen in its memory) is 8-byte aligned: a pointer, number * 2, then the text."""
     words = {(w + "\0").encode(): text for text in texts for w in (text, text.lower())}
     found = {text: set() for text in texts}
     for _, block in private_memory(h):
         for word, text in words.items():
-            at = block.find(word, 16)
+            at = block.find(word, 12)
             while at >= 0:
-                if at % 8 == 0:
-                    number = struct.unpack_from("<I", block, at - 16)[0]
-                    after = struct.unpack_from("<Q", block, at - 8)[0]
+                if at % 8 == 4:
+                    after, number = struct.unpack_from("<QI", block, at - 12)
                     if number and not number & 1 and (after == 0 or pointer_like(after)):
                         found[text].add(number >> 1)
                 at = block.find(word, at + 1)
