@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dungeons Mod Manager</title>
+<style>
+  body { font: 15px/1.5 system-ui, sans-serif; background: #17161c; color: #e8e6ee; max-width: 720px; margin: 0 auto; padding: 24px 16px; }
+  h1 { font-size: 22px; } h2 { font-size: 16px; margin-top: 28px; }
+  button, input { font: inherit; color: inherit; background: #2a2833; border: 1px solid #45414f; border-radius: 6px; padding: 6px 12px; }
+  button { cursor: pointer; } #launch { background: #2f7d46; border-color: #43a862; font-weight: 600; padding: 10px 28px; }
+  label.mod { display: flex; gap: 10px; align-items: center; padding: 7px 10px; border-bottom: 1px solid #2a2833; }
+  label.mod span { flex: 1; overflow-wrap: anywhere; } small { color: #9d99aa; }
+  #drop { border: 2px dashed #45414f; border-radius: 8px; padding: 22px; text-align: center; }
+  #drop.over { border-color: #43a862; }
+  #message { min-height: 1.5em; color: #e7c65a; }
+</style>
+<h1>Dungeons Mod Manager</h1>
+<p><button id="launch">Launch</button>
+  &nbsp; load Lua mods after <input id="wait" type="number" min="5" max="600" style="width:5em"> seconds</p>
+<p id="message"></p>
+<div id="nogame" hidden>
+  <p>Minecraft Dungeons was not found. Paste the path of its folder (the one named MinecraftDungeons):</p>
+  <input id="folder" style="width:70%"> <button id="setgame">Use it</button>
+</div>
+<div id="drop">Drop a .pak or .zip here, or <input id="file" type="file" accept=".pak,.zip" multiple>
+  <br><small>Lua mods are programs with the same access to your PC as you. Only add ones you trust.</small></div>
+<h2>Pak mods</h2><div id="paks"></div>
+<h2>Lua mods <small id="ue4ss"></small></h2><div id="lua"></div>
+<p><small id="where"></small></p>
+<script>
+const $ = id => document.getElementById(id);
+const say = text => $("message").textContent = text;
+
+async function post(path, body) {
+  const reply = await (await fetch(path, { method: "POST", headers: { "X-Manager": "1" }, body })).json();
+  say(reply.message);
+  await refresh();
+}
+
+function list(box, mods, kind) {
+  box.replaceChildren(...mods.map(mod => {
+    const row = document.createElement("label"), tick = document.createElement("input"),
+          name = document.createElement("span"), size = document.createElement("small");
+    row.className = "mod";
+    tick.type = "checkbox";
+    tick.checked = mod.on;
+    tick.onchange = () => post("/toggle", JSON.stringify({ kind, name: mod.name, on: tick.checked }));
+    name.textContent = mod.name;
+    size.textContent = mod.size === undefined ? "" : (mod.size / 1048576).toFixed(1) + " MB";
+    row.append(tick, name, size);
+    return row;
+  }));
+  if (!mods.length) box.textContent = "None installed.";
+}
+
+async function refresh() {
+  const state = await (await fetch("/state")).json();
+  $("nogame").hidden = !!state.game;
+  if (!state.game) return;
+  $("where").textContent = "Game: " + state.game;
+  $("ue4ss").textContent = state.ue4ss ? "" : "(UE4SS is not installed)";
+  $("launch").disabled = state.running;
+  $("launch").textContent = state.running ? "Game is running" : "Launch";
+  if (document.activeElement !== $("wait")) $("wait").value = state.wait;
+  list($("paks"), state.paks, "pak");
+  list($("lua"), state.lua, "lua");
+}
+
+async function add(files) {
+  for (const file of files) {
+    say("Adding " + file.name + "…");
+    await post("/install?name=" + encodeURIComponent(file.name), file);
+  }
+}
+
+$("launch").onclick = () => post("/launch", JSON.stringify({ wait: Number($("wait").value) || 45 }));
+$("setgame").onclick = () => post("/game", JSON.stringify({ folder: $("folder").value }));
+$("file").onchange = event => add([...event.target.files]).then(() => event.target.value = "");
+const drop = $("drop");
+drop.ondragover = event => { event.preventDefault(); drop.classList.add("over"); };
+drop.ondragleave = () => drop.classList.remove("over");
+drop.ondrop = event => { event.preventDefault(); drop.classList.remove("over"); add([...event.dataTransfer.files]); };
+window.ondragover = window.ondrop = event => event.preventDefault();
+window.onfocus = refresh;
+refresh().catch(() => say("The manager is not running."));
+</script>
+</html>
