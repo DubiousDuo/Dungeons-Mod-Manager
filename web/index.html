@@ -4,27 +4,28 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Dungeons Mod Manager</title>
 <style>
-  body { font: 15px/1.5 system-ui, sans-serif; background: #17161c; color: #e8e6ee; max-width: 720px; margin: 0 auto; padding: 24px 16px; }
+  body { font: 15px/1.5 system-ui, sans-serif; background: #17161c; color: #e8e6ee; max-width: 720px; margin: 0 auto; padding: 24px 16px; text-align: center; }
   h1 { font-size: 22px; } h2 { font-size: 16px; margin-top: 28px; }
   button, input { font: inherit; color: inherit; background: #2a2833; border: 1px solid #45414f; border-radius: 6px; padding: 6px 12px; }
   button { cursor: pointer; } #launch { background: #2f7d46; border-color: #43a862; font-weight: 600; padding: 10px 28px; }
-  label.mod { display: flex; gap: 10px; align-items: center; padding: 7px 10px; border-bottom: 1px solid #2a2833; }
+  label.mod { text-align: left; display: flex; gap: 10px; align-items: center; padding: 7px 10px; border-bottom: 1px solid #2a2833; }
   label.mod span { flex: 1; overflow-wrap: anywhere; } small { color: #9d99aa; }
   #drop { border: 2px dashed #45414f; border-radius: 8px; padding: 22px; text-align: center; }
   #drop.over { border-color: #43a862; }
   #message { min-height: 1.5em; color: #e7c65a; }
   .conflict { border: 1px solid #8a742c; border-radius: 6px; padding: 8px 12px; margin-bottom: 8px; overflow-wrap: anywhere; }
-  .conflict ul { margin: 4px 0 0; padding-left: 18px; color: #9d99aa; font-size: 13px; }
+  #file { margin: 8px 0; }
+  .conflict ul { text-align: left; margin: 4px 0 0; padding-left: 18px; color: #9d99aa; font-size: 13px; }
 </style>
 <h1>Dungeons Mod Manager</h1>
-<p><button id="launch">Launch</button>
-  &nbsp; <small>Lua mods load on the main menu. F8 loads them by hand.</small></p>
+<p><button id="launch">Launch</button></p>
+<p><small>Lua mods load on the main menu. F8 loads them by hand.</small></p>
 <p id="message"></p>
 <div id="nogame" hidden>
   <p>Minecraft Dungeons was not found. Paste the path of its folder (the one named MinecraftDungeons):</p>
   <input id="folder" style="width:70%"> <button id="setgame">Use it</button>
 </div>
-<div id="drop">Drop a .pak or .zip here, or <input id="file" type="file" accept=".pak,.zip" multiple>
+<div id="drop">Drop a .pak or .zip here, or<br><input id="file" type="file" accept=".pak,.zip" multiple>
   <br><small>Lua mods are programs with the same access to your PC as you. Only add ones you trust.</small></div>
 <h2>Pak mods</h2><div id="conflicts"></div><div id="paks"></div>
 <h2>Lua mods</h2>
