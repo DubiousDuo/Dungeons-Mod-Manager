@@ -243,9 +243,12 @@ def apply_world_fix(h):
 
 
 def report_shutdown(h, data, printed):
-    raw = read(h, data, SHUT_SIZE)
+    raw = read(h, data, SHUT_SIZE + 4)
     if not raw:
         return printed
+    if struct.unpack_from("<I", raw, SHUT_SIZE)[0]:
+        print(time.strftime("%H:%M:%S"), "the game is quitting - its shutdown was let through", flush=True)
+        Write(h, data + SHUT_SIZE, bytes(4), 4, None)
     calls = struct.unpack_from("<I", raw)[0]
     if calls > printed:
         obj, used = struct.unpack_from("<2Q", raw, 8)
@@ -278,7 +281,10 @@ def report_world_fix(h, data, shutdown=None):
 
 # --keep-alive: with UE4SS in, something shuts the game instance down during a level load.
 # That removes the local player and wipes the world link (black screen, or the crashes above).
-# UDungeonsGameInstance::Shutdown is made to record who called it and do nothing.
+# UDungeonsGameInstance::Shutdown is made to record who called it and do nothing - except when the call is the
+# engine's own, made as the game quits: blocking that one crashed the game on the way out.
+QUIT_RETURN = 0x1F5A901                                # where that call returns to
+QUIT_CALL = bytes.fromhex("FF9060020000")              # call [rax+260h], just before it
 SHUTDOWN_AT = 0x782D60
 SHUTDOWN_ORIGINAL = bytes.fromhex("48894C2408")        # mov [rsp+8],rcx
 SHUTDOWN_FOLLOWING = bytes.fromhex("56574881ECD8010000")
@@ -287,9 +293,18 @@ STACK_SLOTS = 128
 SHUT_SIZE = 0x18 + 8 * STACK_SLOTS
 
 
-def build_shutdown_stub(data):
-    """Replaces the function: note the call and the stack, then return to the caller."""
-    code = bytes.fromhex("49BB") + struct.pack("<Q", data)   # mov r11, data
+def build_shutdown_stub(data, at, site, quit_return):
+    """Goes in front of the function, at address `at`. A call that returns to `quit_return` is counted and carried
+    out; any other is noted with its stack, and returns without doing anything."""
+    allow = bytes.fromhex("49BB") + struct.pack("<Q", data + SHUT_SIZE)   # mov r11, the quit counter
+    allow += bytes.fromhex("F041FF03")                       # lock inc dword [r11]
+    allow += SHUTDOWN_ORIGINAL                               # mov [rsp+8],rcx
+    code = bytes.fromhex("48B8") + struct.pack("<Q", quit_return)         # mov rax, quit_return
+    code += bytes.fromhex("48390424")                        # cmp [rsp],rax
+    code += bytes([0x75, len(allow) + 5])                    # jne block
+    code += allow
+    code += jump(at + len(code), site + len(SHUTDOWN_ORIGINAL))
+    code += bytes.fromhex("49BB") + struct.pack("<Q", data)  # block: mov r11, data
     code += bytes.fromhex("49894B08")                        # mov [r11+8],rcx
     code += bytes.fromhex("654C8B0C2508000000")              # mov r9,gs:[8]     top of this stack
     code += bytes.fromhex("4531D2")                          # xor r10d,r10d
@@ -319,7 +334,11 @@ def apply_keep_alive(h):
     cave = alloc_near(h, site, 0x1000)
     if not cave:
         return "not applied: no free memory near the game code", None
-    code = build_shutdown_stub(cave + SHUT_DATA_AT)
+    quit_return = mods[0] + QUIT_RETURN
+    if read(h, quit_return - len(QUIT_CALL), len(QUIT_CALL)) != QUIT_CALL:
+        quit_return = 0  # not the build this was read from: block every call, as before
+    code = build_shutdown_stub(cave + SHUT_DATA_AT, cave, site, quit_return)
+    assert len(code) <= SHUT_DATA_AT
     if not Write(h, cave, code, len(code), None):
         return "not applied: could not write the new code", None
     patch = jump(site, cave)
