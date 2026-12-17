@@ -4,7 +4,7 @@ For the Steam version of Minecraft Dungeons. Needs Python 3 on Windows. Run `Mod
 
 - Turns `.pak` mods (in `Paks\~mods`) and UE4SS Lua mods on and off.
 - Adds mods from a `.pak` or `.zip`.
-- A Lua mod can make enchantments Powerful or common with a `rarity.txt` in its folder (`129 powerful`, one per line).
+- A Lua mod can make enchantments Powerful or common with a `rarity.txt` in its folder (`129 powerful`, one per line); `129 powerful +1` also adds a point to each level's price.
   Applied on Launch, for this game version only.
 - **Launch** starts the game through Steam. If any Lua mod is on, it then loads UE4SS once the main menu is up (F8 loads it
   by hand), because loading it at startup crashes this game, and patches the running game so that level changes survive. The files on disk are not

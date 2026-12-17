@@ -610,8 +610,62 @@ RARITY_CODE = (bytes.fromhex("488B05"), bytes.fromhex("0FB6C9488B0CC80FB64102C3"
 RARITIES = {"common": 0, "powerful": 1}
 
 
+# Where the price of an enchantment's level is worked out: the level, and one point more if it is Powerful. The ten
+# bytes that decide the "one more" (xor ecx,ecx / cmp byte [rsp+22h],1 / sete cl) become a jump to our own version,
+# which adds a number for each enchantment on top. [rsp+22h] is its rarity there and [rsp+23h] its number.
+PRICE_AT = 0xA6356D
+PRICE_ORIGINAL = bytes.fromhex("33C9807C2422010F94C1")
+PRICE_BEFORE = bytes.fromhex("488B14C2")                # nine bytes before, ahead of a call
+PRICE_AFTER = bytes.fromhex("03CF03D9488D4C2420")
+PRICE_TABLE = 0x40                                      # the extra points, one byte each, this far into our code
+
+
+def price_stub(cave, site):
+    code = bytes.fromhex("0FB64C2423")                                          # movzx ecx,byte [rsp+23h]
+    code += bytes.fromhex("488D05") + struct.pack("<i", PRICE_TABLE - 12)       # lea rax,[table]
+    code += bytes.fromhex("0FB60C08" "807C242201" "7502" "FFC1")                # ecx=table[ecx]; +1 if Powerful
+    return code + jump(cave + len(code), site + len(PRICE_ORIGINAL))
+
+
+def apply_prices(h, base, extra):
+    """Charge more for each level of some enchantments. extra is {enchantment number: points}."""
+    site = base + PRICE_AT
+    found = read(h, site, len(PRICE_ORIGINAL))
+    if read(h, site - 9, 4) != PRICE_BEFORE or read(h, site + 10, 9) != PRICE_AFTER or not found:
+        return "prices skipped: the game code there is not what was expected"
+    table = bytes(extra.get(number, 0) for number in range(256))
+    if found[:1] == b"\xE9" and found[5:] == b"\x90" * 5:      # changed earlier in this run of the game
+        cave = site + 5 + struct.unpack("<i", found[1:5])[0]
+        if read(h, cave, 5) != price_stub(cave, site)[:5] or not Write(h, cave + PRICE_TABLE, table, len(table), None):
+            return "prices skipped: the game code there is not what was expected"
+        return "prices updated"
+    if found != PRICE_ORIGINAL:
+        return "prices skipped: the game code there is not what was expected"
+    if not any(table):
+        return "prices as the game has them"
+    cave = alloc_near(h, site, 0x1000)
+    if not cave:
+        return "prices skipped: no free memory near the game code"
+    code = price_stub(cave, site).ljust(PRICE_TABLE, b"\xCC") + table
+    patch = jump(site, cave) + b"\x90" * 5
+    if not Write(h, cave, code, len(code), None):
+        return "prices skipped: could not write the new code"
+    old = W.DWORD()
+    ntdll.NtSuspendProcess(h)  # nothing may run these bytes while they change
+    try:
+        if not Protect(h, site, len(patch), 0x40, C.byref(old)):
+            return "prices skipped: the game code is protected"
+        Write(h, site, patch, len(patch), None)
+        Protect(h, site, len(patch), old.value, C.byref(old))
+        Flush(h, site, len(patch))
+    finally:
+        ntdll.NtResumeProcess(h)
+    return "prices changed" if read(h, site, len(patch)) == patch else "prices skipped: write failed"
+
+
 def read_rarities(mods):
-    """{enchantment number: 0 or 1} from the rarity.txt of every Lua mod that is switched on."""
+    """{enchantment number: (0 or 1 for Powerful, extra points a level)} from the rarity.txt of every Lua mod that
+    is switched on."""
     wanted, listed = {}, {}
     try:
         for line in open(os.path.join(mods, "mods.txt"), encoding="utf-8-sig", errors="replace"):
@@ -628,8 +682,10 @@ def read_rarities(mods):
             continue
         for line in open(file, encoding="utf-8-sig", errors="replace"):
             words = line.split("#")[0].lower().split()
-            if len(words) == 2 and words[0].isdigit() and words[1] in RARITIES and int(words[0]) < 256:
-                wanted[int(words[0])] = RARITIES[words[1]]
+            if len(words) in (2, 3) and words[0].isdigit() and words[1] in RARITIES and int(words[0]) < 256:
+                extra = words[2].lstrip("+") if len(words) == 3 else "0"
+                if extra.isdigit() and int(extra) <= 20:
+                    wanted[int(words[0])] = (RARITIES[words[1]], int(extra))
     return wanted
 
 
@@ -641,7 +697,7 @@ def apply_rarities(h, wanted):
         return "skipped: this is not the game version it was made for"
     table = number_at(h, base + RARITY_AT + 7 + struct.unpack("<i", code[3:7])[0])
     changed = 0
-    for number, rarity in wanted.items():
+    for number, (rarity, _) in wanted.items():
         entry = number_at(h, table + number * 8) if pointer_like(table) else 0
         now = read(h, entry + 2, 2) if pointer_like(entry) else None
         if not now or now[0] > 1 or now[1] != number:
@@ -650,7 +706,8 @@ def apply_rarities(h, wanted):
             if not Write(h, entry + 2, bytes([rarity]), 1, None):
                 return f"failed for enchantment {number}"
             changed += 1
-    return f"{changed} changed, {len(wanted) - changed} already as asked"
+    prices = apply_prices(h, base, {number: extra for number, (_, extra) in wanted.items()})
+    return f"{changed} changed, {len(wanted) - changed} already as asked; {prices}"
 
 
 def announce(notice, log, started, loaded):
