@@ -892,8 +892,14 @@ class Tee:
             s.flush()
 
 
-if __name__ == "__main__":
-    record = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "loader.log"), "w", encoding="utf-8")
+def run():
+    """main(), with a copy of what it prints kept in loader.log beside the program."""
+    program = sys.executable if getattr(sys, "frozen", False) else __file__
+    record = open(os.path.join(os.path.dirname(os.path.abspath(program)), "loader.log"), "w", encoding="utf-8")
     sys.stdout = sys.stderr = Tee(sys.stdout, record)
     print("started", time.strftime("%H:%M:%S"), " ".join(sys.argv[1:]))
     main()
+
+
+if __name__ == "__main__":
+    run()

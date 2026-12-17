@@ -3,3 +3,6 @@ loader.log
 __pycache__/
 *.pak
 *.tmp
+build/
+dist/
+*.spec

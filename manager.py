@@ -19,8 +19,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-HERE = Path(__file__).resolve().parent
-SETTINGS = HERE / "settings.json"
+FROZEN = getattr(sys, "frozen", False)      # running as the built .exe
+HERE = Path(__file__).resolve().parent      # the manager's own files; in the .exe, where they get unpacked to
+HOME = Path(sys.executable).resolve().parent if FROZEN else HERE     # what is kept between runs goes here
+SETTINGS = HOME / "settings.json"
 EXE = "Dungeons-Win64-Shipping.exe"
 STEAM_ID = "1672970"
 FIXES = ["--map-fix", "--world-fix", "--keep-alive", "--at-menu"]
@@ -227,7 +229,9 @@ class Game:
                     raise Problem("Delete or rename dwmapi.dll in the game's Win64 folder: it crashes the game.")
                 self.proxy.rename(off)
                 note = " Renamed dwmapi.dll to dwmapi.dll.off, which would have crashed the game."
-            subprocess.Popen([sys.executable, "-I", str(HERE / "late_load.py"), str(dll), "0", *FIXES],
+            # the .exe runs itself again as the loader; on its own, so closing the manager leaves it running
+            loader = [sys.executable, "--load"] if FROZEN else [sys.executable, "-I", str(HERE / "late_load.py")]
+            subprocess.Popen([*loader, str(dll), "0", *FIXES], env={**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"},
                              creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0))
         os.startfile(f"steam://rungameid/{STEAM_ID}")
         if with_lua:
@@ -362,6 +366,10 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
+    if sys.argv[1:2] == ["--load"]:
+        import late_load
+        del sys.argv[1]
+        return late_load.run()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8766)
     parser.add_argument("--no-browser", action="store_true")
@@ -370,6 +378,8 @@ def main():
     try:
         server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
     except OSError:
+        if not args.no_browser:
+            webbrowser.open(address)        # most likely it is already open: show that one
         sys.exit(f"Port {args.port} is in use. Is the manager already open? {address}")
     print("Dungeons Mod Manager:", address, "(close this window to stop)")
     if not args.no_browser:
