@@ -265,7 +265,17 @@ def read_zip(stem, data):
             files["/".join(parts)] = archive.read(info)
     except (zipfile.BadZipFile, RuntimeError, NotImplementedError):
         raise Problem("That zip cannot be opened.")
-    paks = {p.split("/")[-1][:-4] + ".pak": c for p, c in files.items() if p.lower().endswith(".pak")}
+    paks, sources = {}, {}
+    for path, content in files.items():
+        if not path.lower().endswith(".pak"):
+            continue
+        name = path.split("/")[-1][:-4] + ".pak"
+        sources.setdefault(name.lower(), []).append(path)      # Windows ignores case in file names
+        paks[name] = content
+    clashes = [" and ".join(found) for found in sources.values() if len(found) > 1]
+    if clashes:
+        raise Problem("That zip has more than one .pak with the same name, probably different versions of one mod: "
+                      + "; ".join(clashes) + ". Add the one you want by itself.")
     lua = {}
     for path in files:
         parts = path.split("/")
