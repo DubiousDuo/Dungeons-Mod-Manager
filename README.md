@@ -4,7 +4,7 @@
 
 For the Steam version of Minecraft Dungeons, on Windows.
 
-Put `DungeonsModManager.exe` in a folder of its own and run it: it keeps `settings.json` and `loader.log` beside
+Put `DungeonsModManager.exe` in a folder of its own and run it: it keeps `settings.json`, `loader.log` and a `logs` folder (the logs of the last 30 launches) beside
 itself. It opens in its own window; closing that stops the manager. On a PC without Microsoft's WebView2 (some older
 Windows 10 setups) it opens in your browser instead, with a small box that closes it.
 
@@ -22,6 +22,24 @@ PyInstaller (`python -m pip install pyinstaller pywebview`). The `.exe` includes
 - **Launch** starts the game through Steam. If any Lua mod is on, it then loads UE4SS once the main menu is up (F8 loads it
   by hand), because loading it at startup crashes this game, and patches the running game so that level changes survive. The files on disk are not
   changed by the patches.
+- **Loading clip.** If a `loading_clip.mp4` is beside the manager (or built into it), a launch with Lua mods on plays it in place of the
+  game's Mojang splash, so players see a message while the mods load. Before the launch the manager moves the game's
+  `mojang_splash1080.mp4` into an `intro backup` folder beside the manager, puts the clip under that name, and adds two lines to the
+  bottom of `[/Script/MoviePlayer.MoviePlayerSettings]` in `%LOCALAPPDATA%\Dungeons\Saved\Config\WindowsNoEditor\Game.ini`
+  (`!StartupMovies=ClearArray` and `+StartupMovies=mojang_splash1080`); the rest of that file is left alone, and a copy of it from before
+  the first change is kept as `Game.ini.before`. When the game closes, the loader takes out only those lines and puts the original movie
+  back; if the game was changed by an update in the meantime, the new file is left as it is. A crash leaves a record, and the next time
+  the manager starts or launches it finishes the job. Launches without Lua mods change nothing. A switch on the page turns it off.
+  The clip should be H.264 Main, 1920x1080, 30 fps, with AAC stereo at 48 kHz, like the game's own splash files. While it is in, the
+  game's other startup logos (Mojang, Unreal Engine, DoubleEleven) do not play unless the clip shows them. It is cut off when the
+  game is ready, which was about 21 to 22 seconds after the game's window appeared on the two PCs tried.
+- **Load Lua mods early (experimental)**, a switch under Launch, off by default. With it on, UE4SS goes in as soon as the game's
+  engine has started, a few seconds after launch, so the mods are ready before the Start button instead of 7 to 15 seconds after it
+  (measured on two PCs). If the engine's start is not seen within a minute, it loads on the main menu as before. It was tried on a
+  fast PC and a slow laptop; other PCs and mods may behave differently. Loading earlier than this crashed the game on the fast PC.
+  For testing, a `load_delay.txt` beside the manager overrides the switch: `names 0` (the same as the switch), `names 2` (two seconds
+  later), `level 0` (when the first level exists) or a bare number of seconds after the game starts. A file the manager cannot read
+  is reported when you press Launch.
 
 A banner over the game says when the mods are still loading and when they are ready.
 

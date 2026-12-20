@@ -1,5 +1,6 @@
 settings.json
 loader.log
+logs/
 __pycache__/
 *.pak
 *.tmp

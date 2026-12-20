@@ -21,7 +21,10 @@
 <h1>Dungeons Mod Manager</h1>
 <div class="found" hidden>
 <p><button id="launch">Launch</button></p>
-<p><small>Lua mods load on the main menu. F8 loads them by hand.</small></p>
+<p><label><input type="checkbox" id="early"> Load Lua mods early <small>(experimental)</small></label><br>
+  <small id="when">Lua mods load on the main menu. F8 loads them by hand.</small></p>
+<p id="clipbox" hidden><label><input type="checkbox" id="clip"> Show the loading clip while mods load</label><br>
+  <small>Replaces the Mojang splash for that launch only. The game's own files are put back when it closes.</small></p>
 </div>
 <p id="message"></p>
 <div id="nogame" hidden>
@@ -95,6 +98,12 @@ async function refresh() {
   $("where").textContent = "Game: " + state.game;
   $("ue4ss").hidden = state.ue4ss;
   $("openlua").hidden = !state.ue4ss;
+  $("early").checked = state.early;
+  $("clipbox").hidden = !state.clip;
+  $("clip").checked = state.show_clip;
+  $("when").textContent = state.early
+    ? "Lua mods load while the game starts, so they are ready before the Start button. If that does not happen within a minute, they load on the main menu."
+    : "Lua mods load on the main menu. F8 loads them by hand.";
   $("launch").disabled = state.running;
   $("launch").textContent = state.running ? "Game is running" : "Launch";
   warn(state.conflicts);
@@ -113,6 +122,8 @@ $("getue4ss").onclick = () => { say("Downloading UE4SS…"); post("/ue4ss", "{}"
 $("openpak").onclick = () => post("/open", JSON.stringify({ kind: "pak" }));
 $("openlua").onclick = () => post("/open", JSON.stringify({ kind: "lua" }));
 $("launch").onclick = () => post("/launch", "{}");
+$("clip").onchange = event => post("/clip", JSON.stringify({ on: event.target.checked }));
+$("early").onchange = event => post("/early", JSON.stringify({ on: event.target.checked }));
 $("browse").onclick = () => post("/browse", "{}");
 $("setgame").onclick = () => post("/game", JSON.stringify({ folder: $("folder").value }));
 $("file").onchange = event => add([...event.target.files]).then(() => event.target.value = "");

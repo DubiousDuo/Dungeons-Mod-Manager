@@ -21,6 +21,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+import intro
 import paks
 
 FROZEN = getattr(sys, "frozen", False)      # running as the built .exe
@@ -30,6 +31,37 @@ SETTINGS = HOME / "settings.json"
 EXE = "Dungeons-Win64-Shipping.exe"
 STEAM_ID = "1672970"
 FIXES = ["--map-fix", "--world-fix", "--keep-alive", "--at-menu"]
+
+
+def loading_clip():
+    """The video shown while Lua mods load: loading_clip.mp4 beside the manager, else the one built into it."""
+    for folder in (HOME, HERE):
+        if (folder / "loading_clip.mp4").is_file():
+            return folder / "loading_clip.mp4"
+
+
+EARLY_DEFAULT = False     # early loading is off until it has been tried on more PCs
+
+
+def early_choice():
+    """How the loader should wait: (flag, seconds, note). "--at-menu" is the normal way: UE4SS goes in once the main
+    menu is up. "--when-names" is early loading: it goes in as soon as the engine has started, so the mods are ready
+    before the Start button. Early loading is a switch on the page. A load_delay.txt beside the manager overrides it,
+    for testing: "names 0", "level 1", or just a number of seconds after the game starts."""
+    path = HOME / "load_delay.txt"
+    note = ""
+    if path.is_file():
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace").strip()
+            words = text.split()
+            flag = {"names": "--when-names", "level": "--when-level"}.get(words[0].lower())
+            number = float(words[1] if flag and len(words) > 1 else (0 if flag else words[0]))
+            return flag or "--early", max(number, 0.0), f" (load_delay.txt: {text})"
+        except (OSError, ValueError, IndexError):
+            note = " load_delay.txt was not understood (it should say names 0, or a number), so it was ignored."
+    if settings().get("early_load", EARLY_DEFAULT):
+        return "--when-names", 0.0, " Early loading: the mods load while the game starts." + note
+    return "--at-menu", 0.0, note
 # what UE4SS ships with: not the player's mods
 BUILT_IN = {"shared", "Keybinds", "BPModLoaderMod", "BPML_GenericFunctions", "CheatManagerEnablerMod",
             "ConsoleCommandsMod", "ConsoleEnablerMod", "SplitScreenMod", "LineTraceMod", "ActorDumperMod",
@@ -250,6 +282,7 @@ class Game:
     def launch(self):
         if running():
             raise Problem("The game is already running.")
+        intro.restore(HOME)                          # a clip left from a game that did not end cleanly
         with_lua = any(m["on"] for m in self.lua_mods())
         note = ""
         if with_lua:
@@ -264,11 +297,24 @@ class Game:
                 note = " Renamed dwmapi.dll to dwmapi.dll.off, which would have crashed the game."
             # the .exe runs itself again as the loader; on its own, so closing the manager leaves it running
             loader = [sys.executable, "--load"] if FROZEN else [sys.executable, "-I", str(HERE / "late_load.py")]
-            subprocess.Popen([*loader, str(dll), "0", *FIXES], env={**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"},
+            flag, seconds, extra = early_choice()
+            arguments = [str(dll), f"{seconds:g}", *[f for f in FIXES if f != "--at-menu"], flag]
+            note += extra
+            clip = loading_clip() if settings().get("loading_clip", True) else None
+            if clip:
+                try:
+                    said = intro.install(self.root, clip, HOME)
+                except OSError as problem:
+                    said = f"The loading clip was skipped: {problem}"
+                if intro.installed(HOME):
+                    arguments.append("--restore-intro")      # the loader takes it out again when the game closes
+                note += " " + said if said else ""
+            subprocess.Popen([*loader, *arguments], env={**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"},
                              creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0))
         os.startfile(f"steam://rungameid/{STEAM_ID}")
         if with_lua:
-            return "Starting. Lua mods load on the main menu." + ("" if FROZEN else " Leave the new window open.") + note
+            return ("Starting. " + ("" if flag != "--at-menu" else "Lua mods load on the main menu.")
+                    + ("" if FROZEN else " Leave the new window open.") + note)
         return "Starting without Lua mods: none are turned on."
 
 
@@ -337,7 +383,9 @@ def state():
     found = game.pak_mods()
     return {"game": str(root), "paks": found, "lua": game.lua_mods(),
             "conflicts": paks.conflicts(game.paks, [m["name"] for m in found if m["on"]]),
-            "ue4ss": (game.ue4ss / "UE4SS.dll").is_file(), "running": running()}
+            "ue4ss": (game.ue4ss / "UE4SS.dll").is_file(), "running": running(),
+            "early": bool(settings().get("early_load", EARLY_DEFAULT)),
+            "clip": loading_clip() is not None, "show_clip": bool(settings().get("loading_clip", True))}
 
 
 def act(path, query, body):
@@ -367,6 +415,12 @@ def act(path, query, body):
     if path == "/toggle":
         (game.set_pak if asked["kind"] == "pak" else game.set_lua)(asked["name"], bool(asked["on"]))
         return f"{asked['name']} {'on' if asked['on'] else 'off'}." + (" Takes effect next start." if running() else "")
+    if path == "/clip":
+        save_settings(loading_clip=bool(asked["on"]))
+        return "The loading clip is " + ("on." if asked["on"] else "off.")
+    if path == "/early":
+        save_settings(early_load=bool(asked["on"]))
+        return "Early loading " + ("on." if asked["on"] else "off.") + (" Takes effect next launch." if running() else "")
     if path == "/launch":
         return game.launch()
     raise Problem("Unknown action.")
@@ -449,6 +503,11 @@ def show_window(address):
 
 
 def main():
+    if sys.argv[1:2] != ["--load"] and not running():
+        try:
+            intro.restore(HOME)                      # a loading clip left behind by a game that crashed
+        except Exception:
+            pass
     if sys.argv[1:2] == ["--load"]:
         import late_load
         del sys.argv[1]

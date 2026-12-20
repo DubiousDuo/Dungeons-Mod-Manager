@@ -1,6 +1,6 @@
 """Load UE4SS.dll into Minecraft Dungeons after it has had time to reach the menu.
 
-usage: late_load.py <path to UE4SS.dll> [seconds to wait] [--on-key] [--map-fix] [--world-fix] [--keep-alive] [--undo-hooks] [--at-lobby] [--at-menu]
+usage: late_load.py <path to UE4SS.dll> [seconds to wait] [--early | --when-names | --when-level] [--on-key] [--map-fix] [--world-fix] [--keep-alive] [--undo-hooks] [--at-lobby] [--at-menu]
   --at-lobby    load when the lobby (camp) has loaded, instead of after a time; F8 still loads it by hand
   --at-menu     the same, but load as soon as the main menu is there
   --undo-hooks  test mode: after UE4SS starts, put the game code back as it was
@@ -9,7 +9,7 @@ With --map-fix it first adds one missing check to the running game (the files on
 are not touched): during a map load the game reads LocalPlayerController->CameraManager
 even when there is no player controller yet, and crashes (exe+0xB9CFFB).
 """
-import ctypes as C, ctypes.wintypes as W, os, struct, subprocess, sys, threading, time
+import ctypes as C, ctypes.wintypes as W, os, shutil, struct, subprocess, sys, threading, time
 
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))   # -I leaves this folder out
 from notice import Notice, game_window, responds  # noqa: E402
@@ -595,6 +595,52 @@ def wait_for_lobby(h, pid, at_menu=False):
         time.sleep(0.25)
 
 
+def wait_for_state(h, kind, extra, limit=None):
+    """UE4SS goes in `extra` seconds after a stage of the game's start. kind "names": the engine's name table exists.
+    kind "level": the first level has been named. Only reads, and says when each stage arrives, counted from when the
+    game's process was found. True once it is time; False if `limit` seconds pass without the stage."""
+    began = time.time()
+    names, ready, seen, next_scan = None, None, set(), 0.0
+
+    def stamp(text):
+        print(time.strftime("%H:%M:%S"), f"+{time.time() - began:.1f}s", text, flush=True)
+
+    while True:
+        if not still_running(h):
+            sys.exit("game closed before UE4SS could be loaded")
+        if ready is None and time.time() >= next_scan:
+            next_scan = time.time() + 0.5
+            try:
+                pointers = game_pointers(h)
+                if pointers and "data" not in seen:
+                    seen.add("data")
+                    stamp("the game's data can be read")
+                names = names or (find_names(h, pointers) if pointers else None)
+                if names and "names" not in seen:
+                    seen.add("names")
+                    stamp("the engine's name table exists")
+                    if kind == "names":
+                        ready = time.time()
+                if names and kind == "level" and ready is None:
+                    spots = find_levels(h, names, pointers)
+                    levels = {level_name(h, names, number_at(h, spot)) for spot in spots} - {None}
+                    if levels:
+                        stamp("a level is named: " + ", ".join(sorted(levels)))
+                        ready = time.time()
+            except Exception as problem:  # the game is still starting up: look again
+                if "problem" not in seen:
+                    seen.add("problem")
+                    stamp(f"could not read yet ({type(problem).__name__}); trying again")
+        if ready is not None and time.time() - ready >= extra:
+            return True
+        if ready is None and limit and time.time() - began > limit:
+            return False
+        time.sleep(0.1)
+
+
+EARLY_LIMIT = 60    # seconds to wait for the stage that early loading waits for, before using the main menu instead
+
+
 def open_game(pid):
     h = OpenProcess(0x0C3A, False, pid)  # thread create, VM operation/read/write, query, suspend
     if not h:
@@ -786,6 +832,31 @@ def main():
         notice = Notice(pid)
         notice.say("Loading mods - don't press Play yet")
         wait_for_lobby(watcher, pid, "--at-menu" in flags)
+    elif flags & {"--when-names", "--when-level"}:
+        watcher = OpenProcess(0x0410, False, pid)  # query and read only
+        if not watcher:
+            fail("OpenProcess")
+        C.WinDLL("user32").SetProcessDPIAware()
+        notice = Notice(pid)
+        notice.say("Loading mods - don't press Play yet")
+        kind = "names" if "--when-names" in flags else "level"
+        print(time.strftime("%H:%M:%S"), f"game pid {pid} found; loading UE4SS {wait:g} s after the {kind} stage", flush=True)
+        if wait_for_state(watcher, kind, wait, EARLY_LIMIT):
+            print(time.strftime("%H:%M:%S"), "loading UE4SS now", flush=True)
+        else:  # the stage never showed: do what is done without early loading
+            print(time.strftime("%H:%M:%S"), f"the {kind} stage was not seen in {EARLY_LIMIT} s: loading on the main menu instead", flush=True)
+            wait_for_lobby(watcher, pid, True)
+    elif "--early" in flags:
+        # an experiment: load UE4SS a set time after the game's process appears, not when the main menu is up
+        watcher = OpenProcess(0x0410, False, pid)
+        if not watcher:
+            fail("OpenProcess")
+        C.WinDLL("user32").SetProcessDPIAware()
+        notice = Notice(pid)
+        notice.say("Loading mods - don't press Play yet")
+        print(time.strftime("%H:%M:%S"), f"game pid {pid} found; loading UE4SS in {wait:g} seconds", flush=True)
+        time.sleep(wait)
+        print(time.strftime("%H:%M:%S"), "loading UE4SS now", flush=True)
     elif "--on-key" in flags:
         print("game found. Press F8 once you are inside the map you want to mod.", flush=True)
         key_down = C.WinDLL("user32").GetAsyncKeyState
@@ -892,13 +963,55 @@ class Tee:
             s.flush()
 
 
+KEPT_LOGS = 30
+
+
+def keep_old_logs(folder, ue4ss_log):
+    """Copy the last launch's logs into folder\\logs before this launch writes over them. The newest few of each
+    stay, named by when they were last written."""
+    try:
+        logs = os.path.join(folder, "logs")
+        os.makedirs(logs, exist_ok=True)
+        for file in (os.path.join(folder, "loader.log"), ue4ss_log):
+            if os.path.isfile(file):
+                when = time.strftime("%Y-%m-%d %H%M%S", time.localtime(os.path.getmtime(file)))
+                shutil.copy2(file, os.path.join(logs, f"{when} {os.path.basename(file)}"))
+        for name in ("loader.log", "UE4SS.log"):
+            for old in sorted(n for n in os.listdir(logs) if n.endswith(name))[:-KEPT_LOGS]:
+                os.remove(os.path.join(logs, old))
+    except OSError:
+        pass  # never stop a launch over a log
+
+
+def take_out_loading_clip(folder):
+    """After the game has closed: put back the splash movie and Game.ini that the loading clip replaced."""
+    try:
+        if find_pid():
+            print("loading clip: the game is still running, so it stays in until the manager next starts", flush=True)
+            return
+        if not getattr(sys, "frozen", False):
+            sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))     # python -I does not
+        import intro
+        time.sleep(1)                                  # the game's last writes to Game.ini
+        print("loading clip:", intro.restore(folder) or "nothing to take out", flush=True)
+    except Exception as problem:
+        print("loading clip: could not be taken out:", problem, flush=True)
+
+
 def run():
     """main(), with a copy of what it prints kept in loader.log beside the program."""
     program = sys.executable if getattr(sys, "frozen", False) else __file__
-    record = open(os.path.join(os.path.dirname(os.path.abspath(program)), "loader.log"), "w", encoding="utf-8")
+    folder = os.path.dirname(os.path.abspath(program))
+    dll = next((a for a in sys.argv[1:] if not a.startswith("--")), "")
+    keep_old_logs(folder, os.path.join(os.path.dirname(os.path.abspath(dll)), "UE4SS.log"))
+    record = open(os.path.join(folder, "loader.log"), "w", encoding="utf-8")
     sys.stdout = sys.stderr = Tee(sys.stdout, record)
     print("started", time.strftime("%H:%M:%S"), " ".join(sys.argv[1:]))
-    main()
+    try:
+        main()
+    finally:
+        if "--restore-intro" in sys.argv:
+            take_out_loading_clip(folder)
 
 
 if __name__ == "__main__":
