@@ -29,7 +29,7 @@ PyInstaller (`python -m pip install pyinstaller pywebview`). The `.exe` includes
   and with UE4SS installed it adds a small Lua mod (`MissionCaution`) that writes "Proceed with caution" and the mod's name on
   each of those diamonds. Nothing is blocked. A tick box on the page turns the in-game warning off; with it on, UE4SS is loaded at
   launch even if no other Lua mod is on. Only the list of files in each pak is read, so a file a mod adds counts the same as one
-  it changes. Not yet tried in the game.
+  it changes.
 - **Lists the maps made in Dungeons Designer.** Each such map is a pak of its own (`zz_Designer_<map>.pak`) with a small file inside
   naming it. With the Custom Realms mod installed (the Designer does that), the manager keeps Custom Realms' list of maps
   (`maps.txt`, and the words in `texts.txt`) the same as the map paks that are on: turn one off, or remove it, and its diamond
