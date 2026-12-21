@@ -66,12 +66,14 @@ def priority(name):
     return (int(patch[1] or 0) + 1 if patch else 0, name.lower())
 
 
-def conflicts(folder, names):
-    """For the .pak mods of these names: each group of paks sharing files, with the one the game should use."""
+def conflicts(folder, names, handled=()):
+    """For the .pak mods of these names: each group of paks sharing files, with the one the game should use.
+    handled: paths (in lower case) that are dealt with another way, such as text files that are combined."""
     holders = {}
     for name in names:
         for path in file_names(Path(folder) / (name + ".pak")) or []:
-            holders.setdefault(path.lower(), (path, []))[1].append(name)       # the game ignores case
+            if path.lower() not in handled:
+                holders.setdefault(path.lower(), (path, []))[1].append(name)       # the game ignores case
     groups = {}
     for path, paks in holders.values():
         if len(paks) > 1:

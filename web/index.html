@@ -16,6 +16,7 @@
   .conflict { border: 1px solid #8a742c; border-radius: 6px; padding: 8px 12px; margin-bottom: 8px; overflow-wrap: anywhere; }
   #file { margin: 8px 0; }
   button.open { font-size: 13px; font-weight: 400; padding: 3px 10px; margin-left: 10px; }
+  .good { border: 1px solid #2f6b44; border-radius: 6px; padding: 8px 12px; margin-bottom: 8px; overflow-wrap: anywhere; }
   .conflict ul { text-align: left; margin: 4px 0 0; padding-left: 18px; color: #9d99aa; font-size: 13px; }
 </style>
 <h1>Dungeons Mod Manager</h1>
@@ -35,7 +36,8 @@
 <div class="found" hidden>
 <div id="drop">Drop a .pak or .zip here, or<br><input id="file" type="file" accept=".pak,.zip" multiple>
   <br><small>Lua mods are programs with the same access to your PC as you. Only add ones you trust.</small></div>
-<h2>Pak mods <button class="open" id="openpak">Open Mod Folder</button></h2><div id="conflicts"></div><div id="paks"></div>
+<h2>Pak mods <button class="open" id="openpak">Open Mod Folder</button></h2><div id="conflicts"></div><div id="text"></div><div id="paks"></div>
+<p id="maps"></p>
 <h2>Lua mods <button class="open" id="openlua">Open Mod Folder</button></h2>
 <p id="ue4ss" hidden>Lua mods need UE4SS, which is not installed.
   <button id="getue4ss">Install UE4SS</button>
@@ -89,6 +91,57 @@ function warn(conflicts) {
   }));
 }
 
+const box = (kind, ...parts) => {
+  const b = document.createElement("div");
+  if (kind) b.className = kind;
+  b.append(...parts);
+  return b;
+};
+const para = text => Object.assign(document.createElement("div"), { textContent: text });
+
+// mods that change the game's words: combined, so one does not wipe out the other
+function showText(text, maps) {
+  const parts = [];
+  for (const merged of text.merged) {
+    parts.push(box("good", para(`✔ ${merged.paks.join(", ")} all change the game's words. The Manager combined them ` +
+      `(${merged.changes} changes), so none of them wipes out another.`)));
+  }
+  if (text.clash_count) {
+    const lines = text.clashes.map(clash => `“${clash.namespace} › ${clash.key}”: ${clash.first[0]} says “${clash.first[1]}”, ` +
+      `${clash.second[0]} says “${clash.second[1]}”. The game will show ${clash.second[0]}'s.`);
+    const more = document.createElement("details"), title = document.createElement("summary"), items = document.createElement("ul");
+    title.textContent = `Show the ${text.clash_count === 1 ? "word" : text.clash_count + " words"}`;
+    items.append(...lines.map(line => Object.assign(document.createElement("li"), { textContent: line })));
+    if (text.clash_count > lines.length) items.append(Object.assign(document.createElement("li"), { textContent: `and ${text.clash_count - lines.length} more` }));
+    more.append(title, items);
+    parts.push(box("conflict", para(`⚠ Two mods give ${text.clash_count === 1 ? "a word" : "some words"} different text. ` +
+      "Only one can show; the one that loads later wins."), more));
+  }
+  for (const problem of text.problems) parts.push(box("conflict", para("⚠ " + problem)));
+  if (text.key) {
+    const [kind, why] = text.key;
+    const field = Object.assign(document.createElement("input"), { type: "password", placeholder: "Your game's key (64 characters)" });
+    field.style.width = "70%";
+    const save = Object.assign(document.createElement("button"), { textContent: "Save key" });
+    save.onclick = () => post("/key", JSON.stringify({ key: field.value }));
+    parts.push(box("conflict", para(kind === "wrong" ? "⚠ " + why : "⚠ " + why),
+      para("The key is the same one Dungeons Designer asks for. It stays on this PC, in settings.json beside the Manager, " +
+           "and is used once to copy the game's own text file, which is then kept here."),
+      document.createElement("br"), field, document.createTextNode(" "), save));
+  }
+  if (text.saved_key && !text.key) {
+    const forget = Object.assign(document.createElement("button"), { textContent: "Forget the saved key", className: "open" });
+    forget.onclick = () => post("/key", JSON.stringify({ key: "" }));
+    parts.push(box("", forget));
+  }
+  $("text").replaceChildren(...parts);
+  const notes = [];
+  if (maps.listed.length) notes.push(`Maps in Custom Realms: ${maps.listed.join(", ")}.`);
+  for (const names of maps.same_number) notes.push(`⚠ ${names.join(" and ")} use the same mission number, so the game cannot tell them apart.`);
+  if (maps.listed.length && !maps.realms) notes.push("⚠ These maps need the Custom Realms mod, which Dungeons Designer installs. They will not show without it.");
+  $("maps").textContent = notes.join(" ");
+}
+
 async function refresh() {
   const state = await (await fetch("/state")).json();
   $("nogame").hidden = !!state.game;
@@ -107,6 +160,7 @@ async function refresh() {
   $("launch").disabled = state.running;
   $("launch").textContent = state.running ? "Game is running" : "Launch";
   warn(state.conflicts);
+  showText(state.text, state.maps);
   list($("paks"), state.paks, "pak");
   list($("lua"), state.lua, "lua");
 }

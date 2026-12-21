@@ -16,6 +16,19 @@ PyInstaller (`python -m pip install pyinstaller pywebview`). The `.exe` includes
 - **Open Mod Folder** shows either kind's folder in Explorer.
 - Adds mods from a `.pak` or `.zip`.
 - Warns when two enabled `.pak` mods replace the same files, and says which the game should use.
+- **Combines mods that change the game's words.** The game reads one text file (`Game.locres`), so when two enabled mods each
+  change words, only one survives. The manager compares each mod's text file with the game's own, puts all the changes into one
+  extra pak (`zz_DMM_MergedText_9999_P.pak`, which it adds, updates and removes itself and does not list), and warns when two mods
+  give the same word different text (the later one wins). The game's own text file is locked, so the manager asks for your game's
+  AES key, the same one Dungeons Designer asks for, but only when two text mods are on, and says why. The key stays in
+  `settings.json` beside the manager; the game's own text file is copied once into a `game_text` folder beside it and used until
+  the game updates. Only the game's own text file layout (version 2) is read: a mod with another is left out of the merge and
+  reported. Without a key, nothing is combined and the plain "same files" warning stays.
+- **Lists the maps made in Dungeons Designer.** Each such map is a pak of its own (`zz_Designer_<map>.pak`) with a small file inside
+  naming it. With the Custom Realms mod installed (the Designer does that), the manager keeps Custom Realms' list of maps
+  (`maps.txt`, and the words in `texts.txt`) the same as the map paks that are on: turn one off, or remove it, and its diamond
+  goes; add one from a friend and it appears. Lines for other maps in that list are left alone, and two maps with the same mission
+  number are reported. Tried so far on test files only, not in the game.
 - A Lua mod can make enchantments Powerful or common with a `rarity.txt` in its folder (`129 powerful`, one per line); `129 powerful +1` also adds a point to each level's price.
 - A Lua mod can let enchantments be upgraded past level III with a `maxlevel.txt` in its folder holding the number (`5`). The game has numeral art only up to III.
   Applied on Launch, for this game version only.

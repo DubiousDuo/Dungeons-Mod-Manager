@@ -22,7 +22,9 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 import intro
+import maplist
 import paks
+import textmerge
 
 FROZEN = getattr(sys, "frozen", False)      # running as the built .exe
 HERE = Path(__file__).resolve().parent      # the manager's own files; in the .exe, where they get unpacked to
@@ -148,7 +150,8 @@ class Game:
     def pak_mods(self):
         if not self.paks.is_dir():
             return []
-        found = [p for p in self.paks.iterdir() if p.suffix.lower() in (".pak", ".pakdisabled") and p.is_file()]
+        found = [p for p in self.paks.iterdir() if p.suffix.lower() in (".pak", ".pakdisabled") and p.is_file()
+                 and p.stem != textmerge.MERGED]       # the combined text is the manager's own, not a mod
         return [{"name": p.stem, "on": p.suffix.lower() == ".pak", "size": p.stat().st_size}
                 for p in sorted(found, key=lambda p: p.stem.lower())]
 
@@ -279,9 +282,28 @@ class Game:
 
     # ---- starting the game
 
+    def sync(self):
+        """Make the combined text and the list of maps match the paks that are turned on. Returns what to tell the player
+        (empty if there is nothing to say). Called after every change and before the game starts."""
+        found, notes = review(self), []
+        try:
+            if textmerge.apply(self.paks, found["text"]):
+                notes.append("The mods' text was combined." if found["text"]["files"] else "The combined text was removed.")
+        except OSError as problem:
+            notes.append(f"The combined text could not be written ({problem}); close the game and try again.")
+        realms = self.lua / "CustomRealms"
+        if realms.is_dir():
+            try:
+                if maplist.sync(realms, found["maps"]):
+                    notes.append("The list of maps was updated.")
+            except OSError as problem:
+                notes.append(f"The list of maps could not be written ({problem}).")
+        return " ".join(notes)
+
     def launch(self):
         if running():
             raise Problem("The game is already running.")
+        self.sync()
         intro.restore(HOME)                          # a clip left from a game that did not end cleanly
         with_lua = any(m["on"] for m in self.lua_mods())
         note = ""
@@ -375,14 +397,39 @@ def running():
     return EXE.lower() in out.lower()
 
 
+_reviews = {}
+
+
+def review(game):
+    """What the turned-on paks need: {"text": textmerge.plan, "maps": the Designer's maps among them}. Kept until a pak
+    changes (or the key does), because reading them takes a moment and the page asks often."""
+    on = [m["name"] for m in game.pak_mods() if m["on"]]
+    key = settings().get("key", "")
+    stamp = (str(game.root), hash(key), tuple((n, (game.paks / (n + ".pak")).stat().st_size,
+                                                 (game.paks / (n + ".pak")).stat().st_mtime_ns) for n in on))
+    if _reviews.get("stamp") != stamp:
+        maps = []
+        for name in on:
+            maps += maplist.read(game.paks / (name + ".pak"))
+        _reviews.update(stamp=stamp, found={"text": textmerge.plan(game.root, game.paks, on, HOME, key), "maps": maps})
+    return _reviews["found"]
+
+
 def state():
     root = find_game()
     if not root:
         return {"game": None, "browse": window is not None}
     game = Game(root)
     found = game.pak_mods()
+    seen = review(game)
+    text = seen["text"]
     return {"game": str(root), "paks": found, "lua": game.lua_mods(),
-            "conflicts": paks.conflicts(game.paks, [m["name"] for m in found if m["on"]]),
+            "conflicts": paks.conflicts(game.paks, [m["name"] for m in found if m["on"]],
+                                        handled={path.lower() for path in text["covered"]}),
+            "text": {"merged": text["merged"], "clashes": text["clashes"][:40], "clash_count": len(text["clashes"]),
+                     "problems": text["problems"], "key": text["key"], "saved_key": bool(settings().get("key"))},
+            "maps": {"listed": [m["name"] for m in seen["maps"]], "same_number": maplist.same_number(seen["maps"]),
+                     "realms": (game.lua / "CustomRealms").is_dir()},
             "ue4ss": (game.ue4ss / "UE4SS.dll").is_file(), "running": running(),
             "early": bool(settings().get("early_load", EARLY_DEFAULT)),
             "clip": loading_clip() is not None, "show_clip": bool(settings().get("loading_clip", True))}
@@ -404,7 +451,7 @@ def act(path, query, body):
         raise Problem("Set the game folder first.")
     game = Game(root)
     if path == "/install":
-        return game.install(query["name"][0], body)
+        return (game.install(query["name"][0], body) + " " + game.sync()).strip()
     if path == "/ue4ss":
         if running():
             raise Problem("Close the game first.")
@@ -414,7 +461,23 @@ def act(path, query, body):
         return game.open_folder(asked.get("kind"))
     if path == "/toggle":
         (game.set_pak if asked["kind"] == "pak" else game.set_lua)(asked["name"], bool(asked["on"]))
-        return f"{asked['name']} {'on' if asked['on'] else 'off'}." + (" Takes effect next start." if running() else "")
+        return (f"{asked['name']} {'on' if asked['on'] else 'off'}." + (" Takes effect next start." if running() else "")
+                + (" " + game.sync() if asked["kind"] == "pak" else ""))
+    if path == "/key":
+        text = str(asked.get("key", "")).strip()
+        if not text:
+            save_settings(key="")
+            return "The key was forgotten."
+        try:
+            textmerge.gamepak.parse_key(text)
+        except ValueError as problem:
+            raise Problem(str(problem))
+        save_settings(key=text)
+        shown = review(game)["text"]["key"]
+        if shown and shown[0] == "wrong":
+            save_settings(key="")
+            raise Problem(shown[1])
+        return "The key works. " + game.sync()
     if path == "/clip":
         save_settings(loading_clip=bool(asked["on"]))
         return "The loading clip is " + ("on." if asked["on"] else "off.")
