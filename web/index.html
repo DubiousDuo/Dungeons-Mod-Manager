@@ -35,11 +35,11 @@
 </div>
 <div class="found" hidden>
 <div id="drop">Drop a .pak or .zip here, or<br><input id="file" type="file" accept=".pak,.zip" multiple>
-  <br><small>Lua mods are programs with the same access to your PC as you. Only add ones you trust.</small></div>
+  <br><small>Lua and DLL mods are programs with the same access to your PC as you. Only add ones you trust.</small></div>
 <h2>Pak mods <button class="open" id="openpak">Open Mod Folder</button></h2><div id="conflicts"></div><div id="text"></div><div id="caution"></div><div id="paks"></div>
 <p id="maps"></p>
-<h2>Lua mods <button class="open" id="openlua">Open Mod Folder</button></h2>
-<p id="ue4ss" hidden>Lua mods need UE4SS, which is not installed.
+<h2>Lua and DLL mods <button class="open" id="openlua">Open Mod Folder</button></h2>
+<p id="ue4ss" hidden>Lua and DLL mods need UE4SS, which is not installed.
   <button id="getue4ss">Install UE4SS</button>
   <br><small>Downloads the official 4.0.0 release (8 MB) from GitHub. MIT licence.</small></p>
 <div id="lua"></div>
@@ -64,7 +64,7 @@ function list(box, mods, kind) {
     tick.checked = mod.on;
     tick.onchange = () => post("/toggle", JSON.stringify({ kind, name: mod.name, on: tick.checked }));
     name.textContent = mod.name;
-    size.textContent = mod.size === undefined ? "" : (mod.size / 1048576).toFixed(1) + " MB";
+    size.textContent = mod.size === undefined ? (mod.dll ? "DLL" : "Lua") : (mod.size / 1048576).toFixed(1) + " MB";
     row.append(tick, name, size);
     return row;
   }));

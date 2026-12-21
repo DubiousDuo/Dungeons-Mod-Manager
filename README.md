@@ -12,9 +12,9 @@ To run it from the source instead, install Python 3, `python -m pip install pywe
 PyInstaller (`python -m pip install pyinstaller pywebview`). The `.exe` includes Python, under the
 [PSF licence](https://docs.python.org/3/license.html).
 
-- Turns `.pak` mods (in `Paks\~mods`) and UE4SS Lua mods on and off.
+- Turns `.pak` mods (in `Paks\~mods`) and UE4SS Lua and DLL mods on and off.
 - **Open Mod Folder** shows either kind's folder in Explorer.
-- Adds mods from a `.pak` or `.zip`.
+- Adds mods from a `.pak` or `.zip`. In a zip, a folder with `Scripts\main.lua` or `dlls\main.dll` is a UE4SS mod.
 - Warns when two enabled `.pak` mods replace the same files, and says which the game should use.
 - **Combines mods that change the game's words.** The game reads one text file (`Game.locres`), so when two enabled mods each
   change words, only one survives. The manager compares each mod's text file with the game's own, puts all the changes into one
@@ -38,7 +38,7 @@ PyInstaller (`python -m pip install pyinstaller pywebview`). The `.exe` includes
 - A Lua mod can make enchantments Powerful or common with a `rarity.txt` in its folder (`129 powerful`, one per line); `129 powerful +1` also adds a point to each level's price.
 - A Lua mod can let enchantments be upgraded past level III with a `maxlevel.txt` in its folder holding the number (`5`). The game has numeral art only up to III.
   Applied on Launch, for this game version only.
-- **Launch** starts the game through Steam. If any Lua mod is on, it then loads UE4SS once the main menu is up (F8 loads it
+- **Launch** starts the game through Steam. If any Lua or DLL mod is on, it then loads UE4SS once the main menu is up (F8 loads it
   by hand), because loading it at startup crashes this game, and patches the running game so that level changes survive. The files on disk are not
   changed by the patches.
 - **Loading clip.** If a `loading_clip.mp4` is beside the manager (or built into it), a launch with Lua mods on plays it in place of the
@@ -48,7 +48,7 @@ PyInstaller (`python -m pip install pyinstaller pywebview`). The `.exe` includes
   (`!StartupMovies=ClearArray` and `+StartupMovies=mojang_splash1080`); the rest of that file is left alone, and a copy of it from before
   the first change is kept as `Game.ini.before`. When the game closes, the loader takes out only those lines and puts the original movie
   back; if the game was changed by an update in the meantime, the new file is left as it is. A crash leaves a record, and the next time
-  the manager starts or launches it finishes the job. Launches without Lua mods change nothing. A switch on the page turns it off.
+  the manager starts or launches it finishes the job. Launches without Lua or DLL mods change nothing. A switch on the page turns it off.
   The clip should be H.264 Main, 1920x1080, 30 fps, with AAC stereo at 48 kHz, like the game's own splash files. While it is in, the
   game's other startup logos (Mojang, Unreal Engine, DoubleEleven) do not play unless the clip shows them. It is cut off when the
   game is ready, which was about 21 to 22 seconds after the game's window appeared on the two PCs tried.

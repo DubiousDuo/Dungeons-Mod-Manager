@@ -1,4 +1,4 @@
-"""Dungeons Mod Manager: turn .pak and Lua mods on and off, add new ones, and start the game.
+"""Dungeons Mod Manager: turn .pak, Lua and DLL mods on and off, add new ones, and start the game.
 
 Standard library only, apart from the window. A small web page served to this PC alone (127.0.0.1) and shown in its own window (by
 pywebview, using Windows' Edge engine), or in the browser where that cannot be done. Turning a mod off renames or removes a
@@ -168,9 +168,10 @@ class Game:
         listed = dict(re.findall(r"^[ \t]*([^;\s:][^:\r\n]*?)[ \t]*:[ \t]*([01])", self.mods_txt(), re.M))
         out = []
         for folder in sorted(self.lua.iterdir(), key=lambda p: p.name.lower()):
-            if folder.name in BUILT_IN or folder.name == caution.MOD or not (folder / "Scripts" / "main.lua").is_file():
+            script, dll = (folder / "Scripts" / "main.lua").is_file(), (folder / "dlls" / "main.dll").is_file()
+            if folder.name in BUILT_IN or folder.name == caution.MOD or not (script or dll):
                 continue
-            out.append({"name": folder.name,
+            out.append({"name": folder.name, "dll": dll,
                         "on": (folder / "enabled.txt").exists() or listed.get(folder.name) == "1"})
         return out
 
@@ -189,7 +190,7 @@ class Game:
 
     def set_lua(self, name, on):
         if name not in [m["name"] for m in self.lua_mods()]:
-            raise Problem("No such Lua mod.")
+            raise Problem("No such Lua or DLL mod.")
         marker = self.lua / name / "enabled.txt"
         if on:
             marker.touch()
@@ -204,7 +205,7 @@ class Game:
     # ---- adding mods
 
     def install(self, filename, data):
-        """A .pak, or a .zip holding .pak files and/or Lua mod folders (a folder with Scripts/main.lua)."""
+        """A .pak, or a .zip holding .pak files and/or UE4SS mod folders (with Scripts/main.lua or dlls/main.dll)."""
         stem, suffix = os.path.splitext(os.path.basename(filename.replace("\\", "/")))
         if suffix.lower() == ".pak":
             paks, lua = {stem + ".pak": data}, {}
@@ -215,7 +216,7 @@ class Game:
         if not paks and not lua:
             raise Problem("Nothing in there looks like a mod.")
         if lua and not self.ue4ss.is_dir():
-            raise Problem("That is a Lua mod: press Install UE4SS first.")
+            raise Problem("That is a Lua or DLL mod: press Install UE4SS first.")
         taken = [n for n in paks if (self.paks / n).exists() or (self.paks / (n + "disabled")).exists()]
         taken += [n for n in lua if (self.lua / n).exists()]
         if taken:
@@ -232,14 +233,14 @@ class Game:
         return "Added " + ", ".join([n[:-4] for n in paks] + list(lua))
 
     def open_folder(self, kind):
-        """Show the .pak or Lua mods folder in Explorer. Only these two: the page cannot name a path."""
+        """Show the .pak or Lua and DLL mods folder in Explorer. Only these two: the page cannot name a path."""
         if kind == "pak":
             folder = self.paks
             folder.mkdir(parents=True, exist_ok=True)
         elif kind == "lua" and self.lua.is_dir():
             folder = self.lua
         else:
-            raise Problem("There is no Lua mods folder yet: press Install UE4SS first.")
+            raise Problem("There is no folder for Lua and DLL mods yet: press Install UE4SS first.")
         os.startfile(folder)
         return f"Opened {folder}"
 
@@ -279,7 +280,7 @@ class Game:
             if not target.exists():
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(files[path])
-        return "UE4SS 4.0.0 installed. Lua mods can be added now."
+        return "UE4SS 4.0.0 installed. Lua and DLL mods can be added now."
 
     # ---- starting the game
 
@@ -317,7 +318,7 @@ class Game:
         if with_lua:
             dll = self.ue4ss / "UE4SS.dll"
             if not dll.is_file():
-                raise Problem("UE4SS.dll is missing, so the Lua mods cannot load.")
+                raise Problem("UE4SS.dll is missing, so the Lua and DLL mods cannot load.")
             if self.proxy.exists():
                 off = self.proxy.with_name("dwmapi.dll.off")
                 if off.exists():
@@ -342,9 +343,9 @@ class Game:
                              creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0))
         os.startfile(f"steam://rungameid/{STEAM_ID}")
         if with_lua:
-            return ("Starting. " + ("" if flag != "--at-menu" else "Lua mods load on the main menu.")
+            return ("Starting. " + ("" if flag != "--at-menu" else "Mods load on the main menu.")
                     + ("" if FROZEN else " Leave the new window open.") + note)
-        return "Starting without Lua mods: none are turned on."
+        return "Starting without Lua or DLL mods: none are turned on."
 
 
 def download(url):
@@ -357,7 +358,7 @@ def download(url):
 
 
 def read_zip(stem, data):
-    """Sort a zip into {pak name: bytes} and {Lua mod name: {path inside it: bytes}}."""
+    """Sort a zip into {pak name: bytes} and {Lua or DLL mod name: {path inside it: bytes}}."""
     try:
         archive = zipfile.ZipFile(io.BytesIO(data))
         names = [i for i in archive.infolist() if not i.is_dir()]
@@ -385,7 +386,7 @@ def read_zip(stem, data):
     lua = {}
     for path in files:
         parts = path.split("/")
-        if len(parts) >= 2 and parts[-2].lower() == "scripts" and parts[-1].lower() == "main.lua":
+        if len(parts) >= 2 and [p.lower() for p in parts[-2:]] in (["scripts", "main.lua"], ["dlls", "main.dll"]):
             top = parts[:-2]
             name = top[-1] if top else stem
             if name in BUILT_IN:
