@@ -41,10 +41,16 @@ end
 -- the look of the text; each is tried on its own, so one that this game refuses does not stop the rest
 local function dress(text)
     pcall(function() text:SetJustification(1) end)
-    pcall(function() text:SetColorAndOpacity({ SpecifiedColor = { R = 1.0, G = 0.6, B = 0.05, A = 1.0 }, ColorUseRule = 0 }) end)
-    pcall(function() text:SetShadowOffset({ X = 2, Y = 2 }) end)
-    pcall(function() text:SetShadowColorAndOpacity({ R = 0, G = 0, B = 0, A = 1.0 }) end)
+    pcall(function() text:SetColorAndOpacity({ SpecifiedColor = { R = 1.0, G = 0.0, B = 0.0, A = 1.0 }, ColorUseRule = 0 }) end)
+    pcall(function() text:SetShadowColorAndOpacity({ R = 0, G = 0, B = 0, A = 0 }) end)     -- the outline does its job
     pcall(function() text.Font.Size = 14 end)
+    -- set on the font before the text is put on screen, so it is there when the text is first drawn
+    local outlined, problem = pcall(function()
+        text.Font.OutlineSettings.OutlineSize = 2
+        local colour = text.Font.OutlineSettings.OutlineColor
+        colour.R, colour.G, colour.B, colour.A = 0.0, 0.0, 0.0, 1.0
+    end)
+    if not outlined then say("could not outline the text: " .. tostring(problem)) end
 end
 
 local function label(marker)
