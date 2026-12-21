@@ -34,7 +34,7 @@ PyInstaller (`python -m pip install pyinstaller pywebview`). The `.exe` includes
   naming it. With the Custom Realms mod installed (the Designer does that), the manager keeps Custom Realms' list of maps
   (`maps.txt`, and the words in `texts.txt`) the same as the map paks that are on: turn one off, or remove it, and its diamond
   goes; add one from a friend and it appears. Lines for other maps in that list are left alone, and two maps with the same mission
-  number are reported. Tried so far on test files only, not in the game.
+  number are reported. Tried in the game with two maps side by side.
 - A Lua mod can make enchantments Powerful or common with a `rarity.txt` in its folder (`129 powerful`, one per line); `129 powerful +1` also adds a point to each level's price.
 - A Lua mod can let enchantments be upgraded past level III with a `maxlevel.txt` in its folder holding the number (`5`). The game has numeral art only up to III.
   Applied on Launch, for this game version only.
