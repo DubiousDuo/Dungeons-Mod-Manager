@@ -21,6 +21,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+import caution
 import intro
 import maplist
 import paks
@@ -167,7 +168,7 @@ class Game:
         listed = dict(re.findall(r"^[ \t]*([^;\s:][^:\r\n]*?)[ \t]*:[ \t]*([01])", self.mods_txt(), re.M))
         out = []
         for folder in sorted(self.lua.iterdir(), key=lambda p: p.name.lower()):
-            if folder.name in BUILT_IN or not (folder / "Scripts" / "main.lua").is_file():
+            if folder.name in BUILT_IN or folder.name == caution.MOD or not (folder / "Scripts" / "main.lua").is_file():
                 continue
             out.append({"name": folder.name,
                         "on": (folder / "enabled.txt").exists() or listed.get(folder.name) == "1"})
@@ -298,6 +299,12 @@ class Game:
                     notes.append("The list of maps was updated.")
             except OSError as problem:
                 notes.append(f"The list of maps could not be written ({problem}).")
+        if (self.ue4ss / "UE4SS.dll").is_file() and self.lua.is_dir():
+            try:
+                if caution.install(self.lua, found["touched"], settings().get("caution", True)):
+                    notes.append("The mission warnings were updated.")
+            except OSError as problem:
+                notes.append(f"The mission warnings could not be written ({problem}).")
         return " ".join(notes)
 
     def launch(self):
@@ -305,7 +312,7 @@ class Game:
             raise Problem("The game is already running.")
         self.sync()
         intro.restore(HOME)                          # a clip left from a game that did not end cleanly
-        with_lua = any(m["on"] for m in self.lua_mods())
+        with_lua = any(m["on"] for m in self.lua_mods()) or (self.lua / caution.MOD / "enabled.txt").exists()
         note = ""
         if with_lua:
             dll = self.ue4ss / "UE4SS.dll"
@@ -411,7 +418,8 @@ def review(game):
         maps = []
         for name in on:
             maps += maplist.read(game.paks / (name + ".pak"))
-        _reviews.update(stamp=stamp, found={"text": textmerge.plan(game.root, game.paks, on, HOME, key), "maps": maps})
+        _reviews.update(stamp=stamp, found={"text": textmerge.plan(game.root, game.paks, on, HOME, key), "maps": maps,
+                                            "touched": caution.scan(game.paks, on)})
     return _reviews["found"]
 
 
@@ -428,6 +436,8 @@ def state():
                                         handled={path.lower() for path in text["covered"]}),
             "text": {"merged": text["merged"], "clashes": text["clashes"][:40], "clash_count": len(text["clashes"]),
                      "problems": text["problems"], "key": text["key"], "saved_key": bool(settings().get("key"))},
+            "caution": {"missions": [{"title": caution.TITLES[n], "mods": mods} for n, mods in sorted(seen["touched"].items())],
+                        "on": bool(settings().get("caution", True))},
             "maps": {"listed": [m["name"] for m in seen["maps"]], "same_number": maplist.same_number(seen["maps"]),
                      "realms": (game.lua / "CustomRealms").is_dir()},
             "ue4ss": (game.ue4ss / "UE4SS.dll").is_file(), "running": running(),
@@ -478,6 +488,9 @@ def act(path, query, body):
             save_settings(key="")
             raise Problem(shown[1])
         return "The key works. " + game.sync()
+    if path == "/caution":
+        save_settings(caution=bool(asked["on"]))
+        return ("Mission warnings " + ("on. " if asked["on"] else "off. ") + game.sync()).strip()
     if path == "/clip":
         save_settings(loading_clip=bool(asked["on"]))
         return "The loading clip is " + ("on." if asked["on"] else "off.")

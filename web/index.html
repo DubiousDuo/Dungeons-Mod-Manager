@@ -36,7 +36,7 @@
 <div class="found" hidden>
 <div id="drop">Drop a .pak or .zip here, or<br><input id="file" type="file" accept=".pak,.zip" multiple>
   <br><small>Lua mods are programs with the same access to your PC as you. Only add ones you trust.</small></div>
-<h2>Pak mods <button class="open" id="openpak">Open Mod Folder</button></h2><div id="conflicts"></div><div id="text"></div><div id="paks"></div>
+<h2>Pak mods <button class="open" id="openpak">Open Mod Folder</button></h2><div id="conflicts"></div><div id="text"></div><div id="caution"></div><div id="paks"></div>
 <p id="maps"></p>
 <h2>Lua mods <button class="open" id="openlua">Open Mod Folder</button></h2>
 <p id="ue4ss" hidden>Lua mods need UE4SS, which is not installed.
@@ -142,6 +142,27 @@ function showText(text, maps) {
   $("maps").textContent = notes.join(" ");
 }
 
+// missions the turned-on mods change: listed here, and marked on their diamonds in game by a small Lua mod
+function showCaution(caution, ue4ss) {
+  if (!caution.missions.length) return $("caution").replaceChildren();
+  const more = document.createElement("details"), title = document.createElement("summary"), items = document.createElement("ul");
+  const count = caution.missions.length;
+  title.textContent = `Show the ${count === 1 ? "mission" : count + " missions"}`;
+  items.append(...caution.missions.map(mission => Object.assign(document.createElement("li"),
+    { textContent: `${mission.title}: ${mission.mods.join(", ")}` })));
+  more.append(title, items);
+  const parts = [para(`⚠ Your mods change ${count === 1 ? "a mission" : "some missions"}. Proceed with caution there.`), more];
+  if (ue4ss) {
+    const label = document.createElement("label"), tick = Object.assign(document.createElement("input"), { type: "checkbox", checked: caution.on });
+    tick.onchange = () => post("/caution", JSON.stringify({ on: tick.checked }));
+    label.append(tick, " Show this warning on the mission diamonds in game (loads UE4SS at launch)");
+    parts.push(label);
+  } else {
+    parts.push(para("Install UE4SS (below) to see this warning on the mission diamonds in game."));
+  }
+  $("caution").replaceChildren(box("conflict", ...parts));
+}
+
 async function refresh() {
   const state = await (await fetch("/state")).json();
   $("nogame").hidden = !!state.game;
@@ -161,6 +182,7 @@ async function refresh() {
   $("launch").textContent = state.running ? "Game is running" : "Launch";
   warn(state.conflicts);
   showText(state.text, state.maps);
+  showCaution(state.caution, state.ue4ss);
   list($("paks"), state.paks, "pak");
   list($("lua"), state.lua, "lua");
 }

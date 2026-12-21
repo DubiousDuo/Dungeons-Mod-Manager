@@ -24,6 +24,12 @@ PyInstaller (`python -m pip install pyinstaller pywebview`). The `.exe` includes
   `settings.json` beside the manager; the game's own text file is copied once into a `game_text` folder beside it and used until
   the game updates. Only the game's own text file layout (version 2) is read: a mod with another is left out of the merge and
   reported. Without a key, nothing is combined and the plain "same files" warning stays.
+- **Warns about missions your mods change.** A mod counts if its pak holds a mission's level file, a file of a tile group or art
+  pack the mission uses, decor of a DLC the mission places, or an enemy of the mission's own DLC. The manager lists those missions,
+  and with UE4SS installed it adds a small Lua mod (`MissionCaution`) that writes "Proceed with caution" and the mod's name on
+  each of those diamonds. Nothing is blocked. A tick box on the page turns the in-game warning off; with it on, UE4SS is loaded at
+  launch even if no other Lua mod is on. Only the list of files in each pak is read, so a file a mod adds counts the same as one
+  it changes. Not yet tried in the game.
 - **Lists the maps made in Dungeons Designer.** Each such map is a pak of its own (`zz_Designer_<map>.pak`) with a small file inside
   naming it. With the Custom Realms mod installed (the Designer does that), the manager keeps Custom Realms' list of maps
   (`maps.txt`, and the words in `texts.txt`) the same as the map paks that are on: turn one off, or remove it, and its diamond
