@@ -807,7 +807,7 @@ def announce(notice, log, started, loaded):
                 break
         time.sleep(0.5)
     else:
-        notice.say("Mods did not load - see loader.log", 8)
+        notice.say("Mods did not load. See loader.log", 8)
     notice.finish()
 
 

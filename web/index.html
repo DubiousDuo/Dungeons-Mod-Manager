@@ -5,7 +5,7 @@
 <title>Dungeons Mod Manager</title>
 <style>
   body { font: 15px/1.5 system-ui, sans-serif; background: #17161c; color: #e8e6ee; max-width: 720px; margin: 0 auto; padding: 24px 16px; text-align: center; }
-  h1 { font-size: 22px; } h2 { font-size: 16px; margin-top: 28px; }
+  h1 { font-size: 22px; margin-bottom: 8px; } h2 { font-size: 16px; margin-top: 28px; }
   button, input { font: inherit; color: inherit; background: #2a2833; border: 1px solid #45414f; border-radius: 6px; padding: 6px 12px; }
   button { cursor: pointer; } #launch { background: #2f7d46; border-color: #43a862; font-weight: 600; padding: 10px 28px; }
   label.mod { text-align: left; display: flex; gap: 10px; align-items: center; padding: 7px 10px; border-bottom: 1px solid #2a2833; }
@@ -17,34 +17,42 @@
   #file { margin: 8px 0; }
   button.open { font-size: 13px; font-weight: 400; padding: 3px 10px; margin-left: 10px; }
   .good { border: 1px solid #2f6b44; border-radius: 6px; padding: 8px 12px; margin-bottom: 8px; overflow-wrap: anywhere; }
+  #where { overflow-wrap: anywhere; }
+  #guide { margin: 0; }
+  button.link { background: none; border: 0; padding: 2px; color: #8ab8ff; font-size: 13px; }
+  #guideBox { width: min(820px, 94vw); height: 88vh; padding: 0; background: #15161c; color: inherit; border: 1px solid #45414f; border-radius: 8px; overflow: hidden; }
+  #guideBox iframe { width: 100%; height: calc(100% - 46px); border: 0; display: block; }
+  #guideClose { display: block; margin: 6px 8px 6px auto; padding: 3px 12px; }
   .conflict ul { text-align: left; margin: 4px 0 0; padding-left: 18px; color: #9d99aa; font-size: 13px; }
 </style>
 <h1>Dungeons Mod Manager</h1>
+<button class="open" id="guide">Guide</button>
 <div class="found" hidden>
 <p><button id="launch">Launch</button></p>
-<p><label><input type="checkbox" id="early"> Load Lua mods early <small>(experimental)</small></label><br>
-  <small id="when">Lua mods load on the main menu. F8 loads them by hand.</small></p>
-<p id="clipbox" hidden><label><input type="checkbox" id="clip"> Show the loading clip while mods load</label><br>
-  <small>Replaces the Mojang splash for that launch only. The game's own files are put back when it closes.</small></p>
+<p><label><input type="checkbox" id="early"> Load Lua mods early</label><br>
+  <small id="when">Mods load on the main menu. F8 loads them by hand.</small></p>
+<p id="clipbox" hidden><label><input type="checkbox" id="clip"> Show the loading clip</label><br>
+  <small>Plays instead of the Mojang splash while mods load. The original returns when the game closes.</small></p>
 </div>
 <p id="message"></p>
 <div id="nogame" hidden>
-  <p>Minecraft Dungeons was not found. Choose its folder (the one named MinecraftDungeons), or paste its path.</p>
+  <p>Minecraft Dungeons was not found. Choose the MinecraftDungeons folder, or paste its path.</p>
   <p><button id="browse">Browse...</button></p>
   <input id="folder" style="width:70%"> <button id="setgame">Use it</button>
 </div>
 <div class="found" hidden>
 <div id="drop">Drop a .pak or .zip here, or<br><input id="file" type="file" accept=".pak,.zip" multiple>
-  <br><small>Lua and DLL mods are programs with the same access to your PC as you. Only add ones you trust.</small></div>
+  <br><small>Lua and DLL mods can do anything on your PC. Only add ones you trust.</small></div>
 <h2>Pak mods <button class="open" id="openpak">Open Mod Folder</button></h2><div id="conflicts"></div><div id="text"></div><div id="caution"></div><div id="paks"></div>
-<p id="maps"></p>
+<div id="maps"></div>
 <h2>Lua and DLL mods <button class="open" id="openlua">Open Mod Folder</button></h2>
-<p id="ue4ss" hidden>Lua and DLL mods need UE4SS, which is not installed.
+<p id="ue4ss" hidden>Lua and DLL mods need UE4SS.
   <button id="getue4ss">Install UE4SS</button>
-  <br><small>Downloads the official 4.0.0 release (8 MB) from GitHub. MIT licence.</small></p>
+  <br><small>Downloads the official version 4.0.0 from GitHub (8 MB).</small></p>
 <div id="lua"></div>
 <p><small id="where"></small></p>
 </div>
+<dialog id="guideBox"><button id="guideClose">Close</button><iframe id="guidePage" title="Guide"></iframe></dialog>
 <script>
 const $ = id => document.getElementById(id);
 const say = text => $("message").textContent = text;
@@ -71,96 +79,79 @@ function list(box, mods, kind) {
   if (!mods.length) box.textContent = "None installed.";
 }
 
+const make = (tag, props, ...parts) => {
+  const made = Object.assign(document.createElement(tag), props);
+  made.append(...parts.filter(Boolean));
+  return made;
+};
+
+// Something to know about, or to decide: what it is, one line on what to do, and the details folded away.
+function issue(title, line, { good, lines, show, at, more = [] } = {}) {
+  return make("div", { className: good ? "good" : "conflict" }, make("b", { textContent: (good ? "✔ " : "⚠ ") + title }),
+    line && make("div", { textContent: line }), ...more,
+    lines && make("details", {}, make("summary", { textContent: show }),
+      make("ul", {}, ...lines.map(textContent => make("li", { textContent })))),
+    at && make("button", { textContent: "Learn more", className: "link", onclick: () => openGuide(at) }));
+}
+const both = names => names.length < 2 ? names.join("") : names.slice(0, -1).join(", ") + " and " + names.at(-1);
+
 // two paks holding the same file: the game only uses one of them
 function warn(conflicts) {
   $("conflicts").replaceChildren(...conflicts.map(clash => {
-    const box = document.createElement("div"), text = document.createElement("div"),
-          more = document.createElement("details"), title = document.createElement("summary"),
-          files = document.createElement("ul");
-    const names = clash.paks.slice(0, -1).join(", ") + " and " + clash.paks.at(-1);
-    box.className = "conflict";
-    text.textContent = `⚠ ${names} replace ${clash.count === 1 ? "the same file" : "some of the same files"}. ` +
-      `For ${clash.count === 1 ? "it" : "those"}, the game should use ${clash.winner}.`;
-    title.textContent = clash.count === 1 ? "Show the file" : `Show the ${clash.count} files`;
-    const shown = clash.files.map(path => path.replace("Dungeons/Content/", ""));
-    if (clash.count > shown.length) shown.push(`and ${clash.count - shown.length} more`);
-    files.append(...shown.map(line => Object.assign(document.createElement("li"), { textContent: line })));
-    more.append(title, files);
-    box.append(text, more);
-    return box;
+    const lines = clash.files.map(path => path.replace("Dungeons/Content/", ""));
+    if (clash.count > lines.length) lines.push(`and ${clash.count - lines.length} more`);
+    return issue(`${both(clash.paks)} change the same ${clash.count === 1 ? "file" : "files"}`,
+      `The game should use ${clash.winner}. If something looks wrong, turn one of them off.`,
+      { lines, show: clash.count === 1 ? "Show the file" : `Show ${clash.count} files`, at: "mods-that-change-the-same-files" });
   }));
 }
 
-const box = (kind, ...parts) => {
-  const b = document.createElement("div");
-  if (kind) b.className = kind;
-  b.append(...parts);
-  return b;
-};
-const para = text => Object.assign(document.createElement("div"), { textContent: text });
-
 // mods that change the game's words: combined, so one does not wipe out the other
 function showText(text, maps) {
-  const parts = [];
-  for (const merged of text.merged) {
-    parts.push(box("good", para(`✔ ${merged.paks.join(", ")} all change the game's words. The Manager combined them ` +
-      `(${merged.changes} changes), so none of them wipes out another.`)));
-  }
+  const parts = text.merged.map(merged => issue(`Text combined: ${both(merged.paks)}`, "These mods all change the game's text and now work together.", { good: true }));
   if (text.clash_count) {
-    const lines = text.clashes.map(clash => `“${clash.namespace} › ${clash.key}”: ${clash.first[0]} says “${clash.first[1]}”, ` +
-      `${clash.second[0]} says “${clash.second[1]}”. The game will show ${clash.second[0]}'s.`);
-    const more = document.createElement("details"), title = document.createElement("summary"), items = document.createElement("ul");
-    title.textContent = `Show the ${text.clash_count === 1 ? "word" : text.clash_count + " words"}`;
-    items.append(...lines.map(line => Object.assign(document.createElement("li"), { textContent: line })));
-    if (text.clash_count > lines.length) items.append(Object.assign(document.createElement("li"), { textContent: `and ${text.clash_count - lines.length} more` }));
-    more.append(title, items);
-    parts.push(box("conflict", para(`⚠ Two mods give ${text.clash_count === 1 ? "a word" : "some words"} different text. ` +
-      "Only one can show; the one that loads later wins."), more));
+    const lines = text.clashes.map(clash => `${clash.namespace} › ${clash.key}: “${clash.second[1]}” (${clash.second[0]}) is used, ` +
+      `not “${clash.first[1]}” (${clash.first[0]})`);
+    if (text.clash_count > lines.length) lines.push(`and ${text.clash_count - lines.length} more`);
+    parts.push(issue("Two mods change the same text", "Only one version can show. To choose, turn the other mod off.",
+      { lines, show: text.clash_count === 1 ? "Show the text" : `Show ${text.clash_count} texts`, at: "mods-that-change-the-games-text" }));
   }
-  for (const problem of text.problems) parts.push(box("conflict", para("⚠ " + problem)));
+  for (const problem of text.problems) parts.push(issue("Some text could not be combined", problem, { at: "mods-that-change-the-games-text" }));
   if (text.key) {
-    const [kind, why] = text.key;
-    const field = Object.assign(document.createElement("input"), { type: "password", placeholder: "Your game's key (64 characters)" });
+    const [kind, about] = text.key, needed = kind === "needed";
+    const field = make("input", { type: "password", placeholder: "Your game key (64 characters)" });
     field.style.width = "70%";
-    const save = Object.assign(document.createElement("button"), { textContent: "Save key" });
-    save.onclick = () => post("/key", JSON.stringify({ key: field.value }));
-    parts.push(box("conflict", para(kind === "wrong" ? "⚠ " + why : "⚠ " + why),
-      para("The key is the same one Dungeons Designer asks for. It stays on this PC, in settings.json beside the Manager, " +
-           "and is used once to copy the game's own text file, which is then kept here."),
-      document.createElement("br"), field, document.createTextNode(" "), save));
+    const save = make("button", { textContent: "Save key", onclick: () => post("/key", JSON.stringify({ key: field.value })) });
+    parts.push(issue(needed ? `${about} change the game's text` : "The game's text can't be read",
+      needed ? "The game only uses one of them. Enter your game key to combine them." : about,
+      { at: "your-game-key", more: [make("p", {}, field, " ", save), make("small", { textContent: "The same key Dungeons Designer uses. It stays on this PC." }), make("br")] }));
   }
   if (text.saved_key && !text.key) {
-    const forget = Object.assign(document.createElement("button"), { textContent: "Forget the saved key", className: "open" });
-    forget.onclick = () => post("/key", JSON.stringify({ key: "" }));
-    parts.push(box("", forget));
+    parts.push(make("div", {}, make("button", { textContent: "Remove saved key", className: "open", onclick: () => post("/key", JSON.stringify({ key: "" })) })));
   }
   $("text").replaceChildren(...parts);
-  const notes = [];
-  if (maps.listed.length) notes.push(`Maps in Custom Realms: ${maps.listed.join(", ")}.`);
-  for (const names of maps.same_number) notes.push(`⚠ ${names.join(" and ")} use the same mission number, so the game cannot tell them apart.`);
-  if (maps.listed.length && !maps.realms) notes.push("⚠ These maps need the Custom Realms mod, which Dungeons Designer installs. They will not show without it.");
-  $("maps").textContent = notes.join(" ");
+  const notes = maps.same_number.map(names => issue(`${both(names)} can't be used together`, "They share a mission number. Turn one of them off."));
+  if (maps.listed.length && !maps.realms) {
+    notes.push(issue("Your maps need Custom Realms", "Dungeons Designer installs it when you build a map of its own.", { at: "maps-from-dungeons-designer" }));
+  }
+  if (maps.listed.length) notes.push(make("small", { textContent: `Maps in Custom Realms: ${maps.listed.join(", ")}` }));
+  $("maps").replaceChildren(...notes);
 }
 
 // missions the turned-on mods change: listed here, and marked on their diamonds in game by a small Lua mod
 function showCaution(caution, ue4ss) {
-  if (!caution.missions.length) return $("caution").replaceChildren();
-  const more = document.createElement("details"), title = document.createElement("summary"), items = document.createElement("ul");
   const count = caution.missions.length;
-  title.textContent = `Show the ${count === 1 ? "mission" : count + " missions"}`;
-  items.append(...caution.missions.map(mission => Object.assign(document.createElement("li"),
-    { textContent: `${mission.title}: ${mission.mods.join(", ")}` })));
-  more.append(title, items);
-  const parts = [para(`⚠ Your mods change ${count === 1 ? "a mission" : "some missions"}. Proceed with caution there.`), more];
-  if (ue4ss) {
-    const label = document.createElement("label"), tick = Object.assign(document.createElement("input"), { type: "checkbox", checked: caution.on });
-    tick.onchange = () => post("/caution", JSON.stringify({ on: tick.checked }));
-    label.append(tick, " Show this warning on the mission diamonds in game (loads UE4SS at launch)");
-    parts.push(label);
-  } else {
-    parts.push(para("Install UE4SS (below) to see this warning on the mission diamonds in game."));
-  }
-  $("caution").replaceChildren(box("conflict", ...parts));
+  if (!count) return $("caution").replaceChildren();
+  const tick = make("input", { type: "checkbox", checked: caution.on, onchange: () => post("/caution", JSON.stringify({ on: tick.checked })) });
+  $("caution").replaceChildren(issue(`Your mods change ${count === 1 ? "1 mission" : count + " missions"}`, "Proceed with caution there.", {
+    lines: caution.missions.map(mission => `${mission.title}: ${mission.mods.join(", ")}`), show: count === 1 ? "Show the mission" : "Show the missions",
+    at: "missions-your-mods-change",
+    more: [ue4ss ? make("label", { title: "Loads UE4SS when the game starts" }, tick, " Mark them on the mission map") : null] }));
+}
+
+function openGuide(at) {
+  $("guidePage").src = "/guide?" + Date.now() + (at ? "#" + at : "");   // loaded afresh, so the section flashes each time
+  $("guideBox").showModal();
 }
 
 async function refresh() {
@@ -176,10 +167,10 @@ async function refresh() {
   $("clipbox").hidden = !state.clip;
   $("clip").checked = state.show_clip;
   $("when").textContent = state.early
-    ? "Lua mods load while the game starts, so they are ready before the Start button. If that does not happen within a minute, they load on the main menu."
-    : "Lua mods load on the main menu. F8 loads them by hand.";
+    ? "Mods load while the game starts. Turn this off if the game crashes."
+    : "Mods load on the main menu. F8 loads them by hand.";
   $("launch").disabled = state.running;
-  $("launch").textContent = state.running ? "Game is running" : "Launch";
+  $("launch").textContent = state.running ? "Game running" : "Launch";
   warn(state.conflicts);
   showText(state.text, state.maps);
   showCaution(state.caution, state.ue4ss);
@@ -194,6 +185,8 @@ async function add(files) {
   }
 }
 
+$("guide").onclick = () => openGuide();
+$("guideClose").onclick = () => $("guideBox").close();
 $("getue4ss").onclick = () => { say("Downloading UE4SS…"); post("/ue4ss", "{}"); };
 $("openpak").onclick = () => post("/open", JSON.stringify({ kind: "pak" }));
 $("openlua").onclick = () => post("/open", JSON.stringify({ kind: "lua" }));
@@ -209,6 +202,6 @@ drop.ondragleave = () => drop.classList.remove("over");
 drop.ondrop = event => { event.preventDefault(); drop.classList.remove("over"); add([...event.dataTransfer.files]); };
 window.ondragover = window.ondrop = event => event.preventDefault();
 window.onfocus = refresh;
-refresh().catch(() => say("The manager is not running."));
+refresh().catch(() => say("Dungeons Mod Manager has stopped. Open it again to continue."));
 </script>
 </html>

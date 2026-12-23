@@ -10,7 +10,7 @@ import zlib
 from pathlib import Path
 
 MAGIC = 0x5A6F12E1
-WRONG_KEY = "That key does not open the game's files. Check that it was copied whole."
+WRONG_KEY = "That key doesn't work. Check that all of it was copied."
 
 
 def parse_key(text):
@@ -23,7 +23,7 @@ def parse_key(text):
     except ValueError:
         key = b""
     if len(key) != 32:
-        raise ValueError("The key should be 64 characters, 0-9 and A-F, often written with 0x in front.")
+        raise ValueError("A key is 64 characters, 0-9 and A-F. A 0x in front is fine.")
     return key
 
 
@@ -98,11 +98,11 @@ def read_index(path, key):
         tail = file.read()
         at = tail.rfind(struct.pack("<I", MAGIC))
         if at < 1:
-            raise ValueError(f"{Path(path).name} is not a pak this kit can read")
+            raise ValueError(f"{Path(path).name} is not a pak that can be read")
         _, version, offset, size = struct.unpack_from("<IiQQ", tail, at)
         digest = tail[at + 24:at + 44]
         if not 3 <= version <= 8:
-            raise ValueError(f"{Path(path).name} is pak version {version}, which this kit does not read")
+            raise ValueError(f"{Path(path).name} uses pak version {version}, which can't be read")
         rest = tail[at + 44:]
         methods = [rest[i:i + 32].split(b"\0")[0].decode("ascii", "replace") for i in range(0, len(rest), 32)]
         locked = version >= 4 and tail[at - 1] == 1
@@ -110,7 +110,7 @@ def read_index(path, key):
         index = file.read(aligned(size) if locked else size)
     if locked:
         if not key:
-            raise ValueError("The game's files are locked: a key is needed.")
+            raise ValueError("The game's files need a key.")
         index = Aes(key).run(index)[:size]
     if hashlib.sha1(index).digest() != digest:
         raise ValueError(WRONG_KEY if locked else f"{Path(path).name} is damaged")
@@ -142,9 +142,9 @@ def read_data(file, entry, shape, aes):
         base = entry["offset"] if version >= 5 else 0
         data = b"".join(zlib.decompress(piece(base + start, end - start)) for start, end in entry["blocks"])
     else:
-        raise ValueError(f"packed with {entry['method']}, which this kit does not read")
+        raise ValueError(f"{entry['method']} compression can't be read")
     if len(data) != entry["unpacked"]:
-        raise ValueError("came out the wrong size")
+        raise ValueError("the file is damaged")
     return data
 
 

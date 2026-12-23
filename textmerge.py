@@ -77,7 +77,7 @@ def stock(root, path, home, key):
                 with open(pak, "rb") as file:
                     data = gamepak.read_data(file, entry, shape, gamepak.Aes(secret) if entry["locked"] else None)
     if data is None:
-        raise ValueError(f"The game's own files have no {path}.")
+        raise ValueError(f"The game's files have no {path}.")
     kept.parent.mkdir(parents=True, exist_ok=True)
     kept.write_bytes(data)
     stamp.write_text(here, encoding="utf-8")
@@ -97,18 +97,15 @@ def plan(root, folder, names, home, key):
                 table, _ = locres.parse(read_from(Path(folder) / (name + ".pak"), path))
                 mods.append((name, table))
             except (ValueError, OSError) as problem:
-                trouble = f"{name}'s text file can't be read ({problem})"
+                trouble = f"{name}'s text can't be read ({problem})"
                 break
         if trouble:
-            out["problems"].append(f"{trouble}, so the mods' text could not be combined; the game will use {who[-1]}'s.")
+            out["problems"].append(f"{trouble}. The game will only use the text of {who[-1]}.")
             continue
         try:
             own, magic = locres.parse(stock(root, path, home, key))
         except NeedsKey:
-            out["key"] = ("needed", "These mods " + ", ".join(who[:-1]) + (" and " if len(who) > 1 else "") + who[-1]
-                          + " each change the game's words. Without help, the game uses only one of them and the "
-                          "others' changes disappear. To combine them, the Manager has to compare them with the "
-                          "game's own text, which is locked with your game's key.")
+            out["key"] = ("needed", ", ".join(who[:-1]) + " and " + who[-1])
             continue
         except (ValueError, OSError) as problem:
             out["key"] = ("wrong", str(problem))

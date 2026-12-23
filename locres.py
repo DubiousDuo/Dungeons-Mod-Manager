@@ -36,10 +36,10 @@ def parse(data):
 
     try:
         if len(data) < 29:
-            raise Unreadable("it is too short to be a text file")
+            raise Unreadable("the file is too short")
         version = take("B")
         if version != 2:
-            raise Unreadable(f"it is text file layout {version}, and only layout 2 (the game's own) is read")
+            raise Unreadable(f"text format {version} is not supported")
         strings_at = take("q")
         take("i")                                   # how many keys there are in all
         spaces = []
@@ -51,13 +51,13 @@ def parse(data):
                 keys.append((key, key_hash, source_hash, index))
             spaces.append((space, space_hash, keys))
         if at != strings_at:
-            raise Unreadable("its layout is not the one expected")
+            raise Unreadable("the file has an unexpected layout")
         strings = []
         for _ in range(take("i")):
             strings.append(text())
             take("i")
         if at != len(data):
-            raise Unreadable("its string list is not at the end")
+            raise Unreadable("the file has an unexpected layout")
         return ({space: (space_hash, {key: (key_hash, source_hash, strings[index])
                                       for key, key_hash, source_hash, index in keys})
                  for space, space_hash, keys in spaces}, bytes(data[:16]))

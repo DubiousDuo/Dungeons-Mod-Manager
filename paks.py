@@ -9,6 +9,12 @@ MAGIC = struct.pack("<I", 0x5A6F12E1)
 
 def file_names(path):
     """The files a pak holds, by their path in the game, or None if its list cannot be read (locked, or not 4.22's)."""
+    found = file_list(path)
+    return None if found is None else [name for name, _ in found]
+
+
+def file_list(path):
+    """The same, each with the fingerprint (SHA-1) the pak keeps of its contents: [(path, fingerprint)]."""
     try:
         with open(path, "rb") as file:
             length = file.seek(0, 2)
@@ -47,14 +53,15 @@ def file_names(path):
             name = mount + text()
             here += 24                              # offset, size, size unpacked
             method = take("B" if short_method else "I")
-            here += 20                              # its hash
+            digest = index[here:here + 20]
+            here += 20
             if method:
                 blocks = take("I")                  # first: take moves "here" itself
                 here += blocks * 16                 # where each compressed block is
             here += 5                               # locked flag, block size
             while name.startswith("../"):
                 name = name[3:]
-            found.append(name.lstrip("/"))
+            found.append((name.lstrip("/"), digest))
         return found
     except (OSError, struct.error):
         return None
@@ -68,15 +75,18 @@ def priority(name):
 
 def conflicts(folder, names, handled=()):
     """For the .pak mods of these names: each group of paks sharing files, with the one the game should use.
-    handled: paths (in lower case) that are dealt with another way, such as text files that are combined."""
+    handled: paths (in lower case) that are dealt with another way, such as text files that are combined.
+    A file that is the same in all of them is no conflict: it makes no difference which one the game uses."""
     holders = {}
     for name in names:
-        for path in file_names(Path(folder) / (name + ".pak")) or []:
+        for path, digest in file_list(Path(folder) / (name + ".pak")) or []:
             if path.lower() not in handled:
-                holders.setdefault(path.lower(), (path, []))[1].append(name)       # the game ignores case
+                _, holding, prints = holders.setdefault(path.lower(), (path, [], set()))       # the game ignores case
+                holding.append(name)
+                prints.add(digest if any(digest) else name)        # no fingerprint kept: taken to be different
     groups = {}
-    for path, paks in holders.values():
-        if len(paks) > 1:
+    for path, paks, prints in holders.values():
+        if len(paks) > 1 and len(prints) > 1:
             groups.setdefault(tuple(paks), []).append(path)
     return [{"paks": list(paks), "winner": max(paks, key=priority), "count": len(files), "files": sorted(files)[:100]}
             for paks, files in groups.items()]

@@ -22,6 +22,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 import caution
+import guide
 import intro
 import maplist
 import paks
@@ -179,18 +180,18 @@ class Game:
 
     def set_pak(self, name, on):
         if name not in [m["name"] for m in self.pak_mods()]:
-            raise Problem("No such .pak mod.")
+            raise Problem("That mod is no longer there.")
         old = self.paks / (name + (".pakdisabled" if on else ".pak"))
         new = self.paks / (name + (".pak" if on else ".pakdisabled"))
         if not old.exists():
             return
         if new.exists():
-            raise Problem(f"Both {name}.pak and {name}.pakdisabled are there; remove one by hand.")
+            raise Problem(f"{name} is installed twice, on and off. Delete one in the mod folder.")
         old.rename(new)
 
     def set_lua(self, name, on):
         if name not in [m["name"] for m in self.lua_mods()]:
-            raise Problem("No such Lua or DLL mod.")
+            raise Problem("That mod is no longer there.")
         marker = self.lua / name / "enabled.txt"
         if on:
             marker.touch()
@@ -212,15 +213,15 @@ class Game:
         elif suffix.lower() == ".zip":
             paks, lua = read_zip(stem, data)
         else:
-            raise Problem("Only .pak and .zip files can be added (unpack .rar and .7z, then zip them).")
+            raise Problem("Only .pak and .zip files can be added. Unpack a .rar or .7z first.")
         if not paks and not lua:
-            raise Problem("Nothing in there looks like a mod.")
+            raise Problem("No mod was found in that file.")
         if lua and not self.ue4ss.is_dir():
-            raise Problem("That is a Lua or DLL mod: press Install UE4SS first.")
+            raise Problem("This mod needs UE4SS. Press Install UE4SS first.")
         taken = [n for n in paks if (self.paks / n).exists() or (self.paks / (n + "disabled")).exists()]
         taken += [n for n in lua if (self.lua / n).exists()]
         if taken:
-            raise Problem("Already installed (move the old one away first): " + ", ".join(taken))
+            raise Problem("Already installed: " + ", ".join(taken) + ". Remove the old one first.")
         for name, content in paks.items():
             self.paks.mkdir(parents=True, exist_ok=True)
             (self.paks / name).write_bytes(content)
@@ -230,7 +231,7 @@ class Game:
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(content)
             (self.lua / name / "enabled.txt").touch()
-        return "Added " + ", ".join([n[:-4] for n in paks] + list(lua))
+        return "Added " + ", ".join([n[:-4] for n in paks] + list(lua)) + "."
 
     def open_folder(self, kind):
         """Show the .pak or Lua and DLL mods folder in Explorer. Only these two: the page cannot name a path."""
@@ -240,9 +241,9 @@ class Game:
         elif kind == "lua" and self.lua.is_dir():
             folder = self.lua
         else:
-            raise Problem("There is no folder for Lua and DLL mods yet: press Install UE4SS first.")
+            raise Problem("This folder comes with UE4SS. Press Install UE4SS first.")
         os.startfile(folder)
-        return f"Opened {folder}"
+        return "Opened the mod folder."
 
     # ---- UE4SS
 
@@ -255,12 +256,12 @@ class Game:
         if data is None:
             data = download(UE4SS_URL)
         if hashlib.sha256(data).hexdigest() != UE4SS_SHA256:
-            raise Problem("The download is not the file expected, so it was not installed. Try again.")
+            raise Problem("The download was damaged. Try again.")
         archive = zipfile.ZipFile(io.BytesIO(data))
         names = [n for n in archive.namelist() if not n.endswith("/")]
         dll = next((n for n in names if n.split("/")[-1] == "UE4SS.dll"), None)
         if dll is None:
-            raise Problem("There is no UE4SS.dll in that download.")
+            raise Problem("The download was incomplete. Try again.")
         prefix = dll[: -len("UE4SS.dll")]
         files = {}
         for name in names:
@@ -268,7 +269,7 @@ class Game:
             if not name.startswith(prefix) or path.lower() == "dwmapi.dll":
                 continue
             if any(p in ("", ".", "..") or ":" in p or "\\" in p for p in path.split("/")):
-                raise Problem("That download has unsafe file paths.")
+                raise Problem("The download was unsafe and was not installed.")
             files[path] = archive.read(name)
         # the setting the level changes were tested with
         ini = files.get("UE4SS-settings.ini")
@@ -280,7 +281,7 @@ class Game:
             if not target.exists():
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(files[path])
-        return "UE4SS 4.0.0 installed. Lua and DLL mods can be added now."
+        return "UE4SS is installed. You can add Lua and DLL mods now."
 
     # ---- starting the game
 
@@ -290,22 +291,22 @@ class Game:
         found, notes = review(self), []
         try:
             if textmerge.apply(self.paks, found["text"]):
-                notes.append("The mods' text was combined." if found["text"]["files"] else "The combined text was removed.")
+                notes.append("Text combined." if found["text"]["files"] else "Combined text removed.")
         except OSError as problem:
-            notes.append(f"The combined text could not be written ({problem}); close the game and try again.")
+            notes.append(f"The combined text could not be saved ({problem}). Close the game and try again.")
         realms = self.lua / "CustomRealms"
         if realms.is_dir():
             try:
                 if maplist.sync(realms, found["maps"]):
-                    notes.append("The list of maps was updated.")
+                    notes.append("Map list updated.")
             except OSError as problem:
-                notes.append(f"The list of maps could not be written ({problem}).")
+                notes.append(f"The map list could not be saved ({problem}).")
         if (self.ue4ss / "UE4SS.dll").is_file() and self.lua.is_dir():
             try:
                 if caution.install(self.lua, found["touched"], settings().get("caution", True)):
-                    notes.append("The mission warnings were updated.")
+                    notes.append("Mission warnings updated.")
             except OSError as problem:
-                notes.append(f"The mission warnings could not be written ({problem}).")
+                notes.append(f"The mission warnings could not be saved ({problem}).")
         return " ".join(notes)
 
     def launch(self):
@@ -318,13 +319,13 @@ class Game:
         if with_lua:
             dll = self.ue4ss / "UE4SS.dll"
             if not dll.is_file():
-                raise Problem("UE4SS.dll is missing, so the Lua and DLL mods cannot load.")
+                raise Problem("UE4SS.dll is missing, so Lua and DLL mods can't load. Reinstall UE4SS or turn those mods off.")
             if self.proxy.exists():
                 off = self.proxy.with_name("dwmapi.dll.off")
                 if off.exists():
-                    raise Problem("Delete or rename dwmapi.dll in the game's Win64 folder: it crashes the game.")
+                    raise Problem("Delete dwmapi.dll from the game's Win64 folder. It crashes the game.")
                 self.proxy.rename(off)
-                note = " Renamed dwmapi.dll to dwmapi.dll.off, which would have crashed the game."
+                note = " Turned off dwmapi.dll, which crashes the game."
             # the .exe runs itself again as the loader; on its own, so closing the manager leaves it running
             loader = [sys.executable, "--load"] if FROZEN else [sys.executable, "-I", str(HERE / "late_load.py")]
             flag, seconds, extra = early_choice()
@@ -335,7 +336,7 @@ class Game:
                 try:
                     said = intro.install(self.root, clip, HOME)
                 except OSError as problem:
-                    said = f"The loading clip was skipped: {problem}"
+                    said = f"The loading clip was skipped ({problem})."
                 if intro.installed(HOME):
                     arguments.append("--restore-intro")      # the loader takes it out again when the game closes
                 note += " " + said if said else ""
@@ -345,7 +346,7 @@ class Game:
         if with_lua:
             return ("Starting. " + ("" if flag != "--at-menu" else "Mods load on the main menu.")
                     + ("" if FROZEN else " Leave the new window open.") + note)
-        return "Starting without Lua or DLL mods: none are turned on."
+        return "Starting. No Lua or DLL mods are on."
 
 
 def download(url):
@@ -354,7 +355,7 @@ def download(url):
         with urllib.request.urlopen(request, timeout=60) as reply:
             return reply.read(100 << 20)
     except OSError as error:
-        raise Problem(f"Could not download it: {error}")
+        raise Problem(f"The download failed: {error}")
 
 
 def read_zip(stem, data):
@@ -363,15 +364,15 @@ def read_zip(stem, data):
         archive = zipfile.ZipFile(io.BytesIO(data))
         names = [i for i in archive.infolist() if not i.is_dir()]
         if sum(i.file_size for i in names) > MAX_UPLOAD:
-            raise Problem("That zip unpacks to more than 1 GB.")
+            raise Problem("That zip is too big (over 1 GB unpacked).")
         files = {}
         for info in names:
             parts = info.filename.replace("\\", "/").split("/")
             if any(p in ("", ".", "..") or ":" in p for p in parts):
-                raise Problem("That zip has unsafe file paths; not installing it.")
+                raise Problem("That zip is unsafe and was not installed.")
             files["/".join(parts)] = archive.read(info)
     except (zipfile.BadZipFile, RuntimeError, NotImplementedError):
-        raise Problem("That zip cannot be opened.")
+        raise Problem("That zip can't be opened.")
     paks, sources = {}, {}
     for path, content in files.items():
         if not path.lower().endswith(".pak"):
@@ -381,8 +382,8 @@ def read_zip(stem, data):
         paks[name] = content
     clashes = [" and ".join(found) for found in sources.values() if len(found) > 1]
     if clashes:
-        raise Problem("That zip has more than one .pak with the same name, probably different versions of one mod: "
-                      + "; ".join(clashes) + ". Add the one you want by itself.")
+        raise Problem("That zip holds several versions of one mod: " + "; ".join(clashes)
+                      + ". Unpack it and add the one you want.")
     lua = {}
     for path in files:
         parts = path.split("/")
@@ -390,7 +391,7 @@ def read_zip(stem, data):
             top = parts[:-2]
             name = top[-1] if top else stem
             if name in BUILT_IN:
-                raise Problem(f"That zip would replace part of UE4SS ({name}).")
+                raise Problem(f"That zip would replace part of UE4SS ({name}), so it was not installed.")
             prefix = "/".join(top) + "/" if top else ""
             lua[name] = {p[len(prefix):]: c for p, c in files.items() if p.startswith(prefix)}
     return paks, lua
@@ -459,7 +460,7 @@ def act(path, query, body):
         return "Game folder saved."
     root = find_game()
     if not root:
-        raise Problem("Set the game folder first.")
+        raise Problem("Choose the game folder first.")
     game = Game(root)
     if path == "/install":
         return (game.install(query["name"][0], body) + " " + game.sync()).strip()
@@ -472,13 +473,13 @@ def act(path, query, body):
         return game.open_folder(asked.get("kind"))
     if path == "/toggle":
         (game.set_pak if asked["kind"] == "pak" else game.set_lua)(asked["name"], bool(asked["on"]))
-        return (f"{asked['name']} {'on' if asked['on'] else 'off'}." + (" Takes effect next start." if running() else "")
+        return (f"{asked['name']} {'on' if asked['on'] else 'off'}." + (" Restart the game to apply." if running() else "")
                 + (" " + game.sync() if asked["kind"] == "pak" else ""))
     if path == "/key":
         text = str(asked.get("key", "")).strip()
         if not text:
             save_settings(key="")
-            return "The key was forgotten."
+            return "Key removed."
         try:
             textmerge.gamepak.parse_key(text)
         except ValueError as problem:
@@ -488,7 +489,7 @@ def act(path, query, body):
         if shown and shown[0] == "wrong":
             save_settings(key="")
             raise Problem(shown[1])
-        return "The key works. " + game.sync()
+        return "Key saved. " + game.sync()
     if path == "/caution":
         save_settings(caution=bool(asked["on"]))
         return ("Mission warnings " + ("on. " if asked["on"] else "off. ") + game.sync()).strip()
@@ -497,7 +498,7 @@ def act(path, query, body):
         return "The loading clip is " + ("on." if asked["on"] else "off.")
     if path == "/early":
         save_settings(early_load=bool(asked["on"]))
-        return "Early loading " + ("on." if asked["on"] else "off.") + (" Takes effect next launch." if running() else "")
+        return "Early loading " + ("on." if asked["on"] else "off.") + (" Restart the game to apply." if running() else "")
     if path == "/launch":
         return game.launch()
     raise Problem("Unknown action.")
@@ -524,6 +525,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(403, "text/plain", b"no")
         if path == "/":
             return self.send(200, "text/html; charset=utf-8", (HERE / "web" / "index.html").read_bytes())
+        if path == "/guide":
+            return self.send(200, "text/html; charset=utf-8", guide.page(HERE / "web" / "guide.md").encode())
         if path == "/state":
             return self.send(200, "application/json", json.dumps(state()).encode())
         self.send(404, "text/plain", b"not found")
@@ -536,12 +539,12 @@ class Handler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length") or 0)
         try:
             if length > MAX_UPLOAD:
-                raise Problem("That file is over 1 GB.")
+                raise Problem("That file is too big (over 1 GB).")
             reply = {"ok": True, "message": act(url.path, parse_qs(url.query), self.rfile.read(length))}
         except Problem as problem:
             reply = {"ok": False, "message": str(problem)}
         except PermissionError:
-            reply = {"ok": False, "message": "Windows would not allow that. Close the game and try again."}
+            reply = {"ok": False, "message": "Windows blocked that. Close the game and try again."}
         except Exception as error:  # shown on the page rather than lost
             reply = {"ok": False, "message": f"{type(error).__name__}: {error}"}
         self.send(200, "application/json", json.dumps(reply).encode())
