@@ -139,10 +139,16 @@ def install(game_root, clip, home):
         backup = backups / f"{movie.stem} {time.strftime('%Y-%m-%d %H%M%S')}.mp4"
     state = {"movie": str(movie), "backup": str(backup), "clip_sha": sha(clip), "ini": str(ini),
              "added": [], "created": False}
+    fresh = movie.with_name(movie.name + ".new")        # whole before anything is moved
+    try:
+        shutil.copyfile(clip, fresh)
+    except OSError:
+        fresh.unlink(missing_ok=True)
+        raise
     _state_file(home).write_text(json.dumps(state, indent=2), encoding="utf-8")   # first, so a crash can be undone
     try:
         shutil.move(str(movie), str(backup))
-        shutil.copyfile(clip, movie)
+        os.replace(fresh, movie)
         ini.parent.mkdir(parents=True, exist_ok=True)
         text, encoding = read_text(ini) if ini.is_file() else ("", "utf-8")
         text, state["added"], state["created"] = add_lines(text)
@@ -152,6 +158,18 @@ def install(game_root, clip, home):
         restore(home)                           # undo what was done, then let the caller report it
         raise
     return "The loading clip is in place; it comes out again when the game closes."
+
+
+def put_back(backup, movie):
+    """Whole or not at all: the two can be on different drives, where moving is copying."""
+    fresh = movie.with_name(movie.name + ".new")
+    try:
+        shutil.copyfile(backup, fresh)
+        os.replace(fresh, movie)
+    except OSError:
+        fresh.unlink(missing_ok=True)
+        raise
+    backup.unlink()
 
 
 def restore(home):
@@ -169,12 +187,11 @@ def restore(home):
     try:
         ours = movie.is_file() and sha(movie) == state["clip_sha"]
         if ours and backup.is_file():
-            movie.unlink()
-            shutil.move(str(backup), str(movie))
+            put_back(backup, movie)
         elif ours:
             notes.append("The original " + movie.name + " is not in the backup folder: verify the game's files in Steam.")
         elif not movie.exists() and backup.is_file():
-            shutil.move(str(backup), str(movie))
+            put_back(backup, movie)
         elif movie.exists():
             notes.append(movie.name + " was changed by something else (an update?), so it was left as it is. "
                          "The original is kept in " + str(backup.parent) + ".")

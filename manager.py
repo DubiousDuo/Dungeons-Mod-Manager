@@ -11,6 +11,7 @@ import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -71,6 +72,7 @@ BUILT_IN = {"shared", "Keybinds", "BPModLoaderMod", "BPML_GenericFunctions", "Ch
             "ConsoleCommandsMod", "ConsoleEnablerMod", "SplitScreenMod", "LineTraceMod", "ActorDumperMod",
             "jsbLuaProfilerMod"}
 MAX_UPLOAD = 1 << 30
+MAGIC = paks.MAGIC
 # the official release this was worked out on, and what GitHub says its contents add up to
 UE4SS_URL = "https://github.com/UE4SS-RE/RE-UE4SS/releases/download/v4.0.0/UE4SS_v4.0.0.zip"
 UE4SS_SHA256 = "251ad0d1381a241750e036f5918cbf2b5d7ec58ebc608cb2dd09d459d0c81e45"
@@ -82,13 +84,25 @@ class Problem(Exception):
 
 def settings():
     try:
-        return json.loads(SETTINGS.read_text(encoding="utf-8"))
+        found = json.loads(SETTINGS.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
+    return found if isinstance(found, dict) else {}
+
+
+def put(path, data):
+    """Write a file whole or not at all: under another name first, so a full disk leaves no half file behind."""
+    part = path.with_name(path.name + ".part")
+    try:
+        part.write_bytes(data)
+        os.replace(part, path)
+    except BaseException:
+        part.unlink(missing_ok=True)
+        raise
 
 
 def save_settings(**changes):
-    SETTINGS.write_text(json.dumps({**settings(), **changes}, indent=2), encoding="utf-8")
+    put(SETTINGS, json.dumps({**settings(), **changes}, indent=2).encode("utf-8"))
 
 
 def is_game(folder):
@@ -152,14 +166,14 @@ class Game:
     def pak_mods(self):
         if not self.paks.is_dir():
             return []
-        found = [p for p in self.paks.iterdir() if p.suffix.lower() in (".pak", ".pakdisabled") and p.is_file()
+        found = [p for p in self.paks.rglob("*") if p.suffix.lower() in (".pak", ".pakdisabled") and p.is_file()
                  and p.stem != textmerge.MERGED]       # the combined text is the manager's own, not a mod
-        return [{"name": p.stem, "on": p.suffix.lower() == ".pak", "size": p.stat().st_size}
-                for p in sorted(found, key=lambda p: p.stem.lower())]
+        return [{"name": p.relative_to(self.paks).with_suffix("").as_posix(), "on": p.suffix.lower() == ".pak", "size": p.stat().st_size}
+                for p in sorted(found, key=lambda p: str(p).lower())]
 
     def mods_txt(self):
         try:
-            return (self.lua / "mods.txt").read_bytes().decode("utf-8-sig", errors="replace")
+            return (self.lua / "mods.txt").read_bytes().decode("utf-8-sig", errors="surrogateescape")
         except OSError:
             return ""
 
@@ -201,7 +215,7 @@ class Game:
         text = self.mods_txt()
         line = re.compile(r"^([ \t]*" + re.escape(name) + r"[ \t]*:[ \t]*)[01]", re.M)
         if line.search(text):
-            (self.lua / "mods.txt").write_bytes(line.sub(lambda m: m[1] + ("1" if on else "0"), text).encode("utf-8"))
+            (self.lua / "mods.txt").write_bytes(line.sub(lambda m: m[1] + ("1" if on else "0"), text).encode("utf-8", errors="surrogateescape"))
 
     # ---- adding mods
 
@@ -218,19 +232,26 @@ class Game:
             raise Problem("No mod was found in that file.")
         if lua and not self.ue4ss.is_dir():
             raise Problem("This mod needs UE4SS. Press Install UE4SS first.")
+        bad = [n for n, content in paks.items() if MAGIC not in content[-256:]]
+        if bad:
+            raise Problem("Not a .pak the game can read: " + ", ".join(bad) + ". Download it again.")
         taken = [n for n in paks if (self.paks / n).exists() or (self.paks / (n + "disabled")).exists()]
         taken += [n for n in lua if (self.lua / n).exists()]
         if taken:
             raise Problem("Already installed: " + ", ".join(taken) + ". Remove the old one first.")
         for name, content in paks.items():
             self.paks.mkdir(parents=True, exist_ok=True)
-            (self.paks / name).write_bytes(content)
+            put(self.paks / name, content)
         for name, files in lua.items():
-            for path, content in files.items():
-                target = self.lua / name / path
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_bytes(content)
-            (self.lua / name / "enabled.txt").touch()
+            try:
+                for path, content in files.items():
+                    target = self.lua / name / path
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_bytes(content)
+                (self.lua / name / "enabled.txt").touch()
+            except OSError:
+                shutil.rmtree(self.lua / name, ignore_errors=True)      # it was not there before this
+                raise
         return "Added " + ", ".join([n[:-4] for n in paks] + list(lua)) + "."
 
     def open_folder(self, kind):
@@ -280,7 +301,7 @@ class Game:
             target = self.ue4ss / path
             if not target.exists():
                 target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_bytes(files[path])
+                put(target, files[path])
         return "UE4SS is installed. You can add Lua and DLL mods now."
 
     # ---- starting the game
@@ -316,16 +337,16 @@ class Game:
         intro.restore(HOME)                          # a clip left from a game that did not end cleanly
         with_lua = any(m["on"] for m in self.lua_mods()) or (self.lua / caution.MOD / "enabled.txt").exists()
         note = ""
+        if self.proxy.exists():
+            off = self.proxy.with_name("dwmapi.dll.off")
+            if off.exists():
+                raise Problem("Delete dwmapi.dll from the game's Win64 folder. It crashes the game.")
+            self.proxy.rename(off)
+            note = " Turned off dwmapi.dll, which crashes the game."
         if with_lua:
             dll = self.ue4ss / "UE4SS.dll"
             if not dll.is_file():
                 raise Problem("UE4SS.dll is missing, so Lua and DLL mods can't load. Reinstall UE4SS or turn those mods off.")
-            if self.proxy.exists():
-                off = self.proxy.with_name("dwmapi.dll.off")
-                if off.exists():
-                    raise Problem("Delete dwmapi.dll from the game's Win64 folder. It crashes the game.")
-                self.proxy.rename(off)
-                note = " Turned off dwmapi.dll, which crashes the game."
             # the .exe runs itself again as the loader; on its own, so closing the manager leaves it running
             loader = [sys.executable, "--load"] if FROZEN else [sys.executable, "-I", str(HERE / "late_load.py")]
             flag, seconds, extra = early_choice()
@@ -346,7 +367,7 @@ class Game:
         if with_lua:
             return ("Starting. " + ("" if flag != "--at-menu" else "Mods load on the main menu.")
                     + ("" if FROZEN else " Leave the new window open.") + note)
-        return "Starting. No Lua or DLL mods are on."
+        return "Starting. No Lua or DLL mods are on." + note
 
 
 def download(url):
@@ -362,7 +383,8 @@ def read_zip(stem, data):
     """Sort a zip into {pak name: bytes} and {Lua or DLL mod name: {path inside it: bytes}}."""
     try:
         archive = zipfile.ZipFile(io.BytesIO(data))
-        names = [i for i in archive.infolist() if not i.is_dir()]
+        names = [i for i in archive.infolist() if not i.is_dir() and not i.filename.startswith("__MACOSX/")
+                 and not i.filename.rsplit("/", 1)[-1].startswith("._")]      # a Mac's own extras
         if sum(i.file_size for i in names) > MAX_UPLOAD:
             raise Problem("That zip is too big (over 1 GB unpacked).")
         files = {}
@@ -384,7 +406,7 @@ def read_zip(stem, data):
     if clashes:
         raise Problem("That zip holds several versions of one mod: " + "; ".join(clashes)
                       + ". Unpack it and add the one you want.")
-    lua = {}
+    lua, tops = {}, {}
     for path in files:
         parts = path.split("/")
         if len(parts) >= 2 and [p.lower() for p in parts[-2:]] in (["scripts", "main.lua"], ["dlls", "main.dll"]):
@@ -393,13 +415,16 @@ def read_zip(stem, data):
             if name in BUILT_IN:
                 raise Problem(f"That zip would replace part of UE4SS ({name}), so it was not installed.")
             prefix = "/".join(top) + "/" if top else ""
+            if tops.setdefault(name.lower(), prefix) != prefix:
+                raise Problem(f"That zip holds several versions of one mod: {tops[name.lower()]} and {prefix}. "
+                              "Unpack it and add the one you want.")
             lua[name] = {p[len(prefix):]: c for p, c in files.items() if p.startswith(prefix)}
     return paks, lua
 
 
 def running():
     try:
-        out = subprocess.run(["tasklist", "/FI", f"IMAGENAME eq {EXE}", "/NH"], capture_output=True, text=True,
+        out = subprocess.run(["tasklist", "/FI", f"IMAGENAME eq {EXE}", "/FO", "CSV", "/NH"], capture_output=True, text=True, errors="replace",
                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout     # no flashing console
     except OSError:
         return False
@@ -433,6 +458,12 @@ def state():
     found = game.pak_mods()
     seen = review(game)
     text = seen["text"]
+    if _reviews.get("applied") != _reviews["stamp"]:            # a mod was added or deleted by hand
+        try:
+            textmerge.apply(game.paks, text)
+        except OSError:
+            pass                                                # the game has it open: Launch does it
+        _reviews["applied"] = _reviews["stamp"]
     return {"game": str(root), "paks": found, "lua": game.lua_mods(),
             "conflicts": paks.conflicts(game.paks, [m["name"] for m in found if m["on"]],
                                         handled={path.lower() for path in text["covered"]}),
@@ -528,7 +559,11 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/guide":
             return self.send(200, "text/html; charset=utf-8", guide.page(HERE / "web" / "guide.md").encode())
         if path == "/state":
-            return self.send(200, "application/json", json.dumps(state()).encode())
+            try:
+                now = state()
+            except FileNotFoundError:               # a file was renamed while we looked
+                now = state()
+            return self.send(200, "application/json", json.dumps(now).encode())
         self.send(404, "text/plain", b"not found")
 
     def do_POST(self):
@@ -540,11 +575,14 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if length > MAX_UPLOAD:
                 raise Problem("That file is too big (over 1 GB).")
-            reply = {"ok": True, "message": act(url.path, parse_qs(url.query), self.rfile.read(length))}
+            body = self.rfile.read(length)
+            if len(body) < length:
+                return                                          # the page was closed while it was sending
+            reply = {"ok": True, "message": act(url.path, parse_qs(url.query), body)}
         except Problem as problem:
             reply = {"ok": False, "message": str(problem)}
         except PermissionError:
-            reply = {"ok": False, "message": "Windows blocked that. Close the game and try again."}
+            reply = {"ok": False, "message": "Windows blocked that. Close the game and try again. If it keeps happening, move the Manager to another folder."}
         except Exception as error:  # shown on the page rather than lost
             reply = {"ok": False, "message": f"{type(error).__name__}: {error}"}
         self.send(200, "application/json", json.dumps(reply).encode())

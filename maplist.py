@@ -28,9 +28,9 @@ def read(pak):
                 made = json.loads(gamepak.read_data(file, entry, shape, None).decode("utf-8"))
             if (isinstance(made.get("name"), str) and isinstance(made.get("number"), int)
                     and str(made.get("level", "")).startswith(PREFIX) and "/" not in made["level"]
-                    and "\\" not in made["level"]):
+                    and "\\" not in made["level"] and isinstance(made.get("words") or {}, dict)):
                 found.append({**made, "pak": Path(pak).stem})
-        except (ValueError, OSError, StopIteration):
+        except Exception:                       # any odd pak is skipped
             continue
     return found
 
@@ -52,23 +52,31 @@ def level_of(line):
     return parts[2] if len(parts) > 2 and not line.lstrip().startswith("#") else None
 
 
+def read_lines(path):
+    """The lines of a list the player may have saved with another editor. [] if there is none."""
+    try:
+        raw = path.read_bytes()
+    except OSError:
+        return []
+    if raw[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        return raw.decode("utf-16", errors="replace").splitlines()
+    try:
+        return raw.decode("utf-8").splitlines()
+    except UnicodeDecodeError:
+        return raw.decode("mbcs", errors="replace").splitlines()        # saved as ANSI
+
+
 def sync(realms, maps):
     """Make maps.txt and texts.txt in the Custom Realms folder list exactly the maps of `maps` among the Designer's
     own. Returns True if a file changed. maps: what read() gave for each turned-on pak, in the order they should list."""
     wanted = {made["level"]: made for made in maps}
     changed = False
     # maps.txt: one line a map. Other lines stay where they are.
-    try:
-        old = (realms / "maps.txt").read_text(encoding="utf-8").splitlines()
-    except OSError:
-        old = []
+    old = read_lines(realms / "maps.txt")
     kept = [line for line in old if line.strip() and not (level_of(line) or "").startswith(PREFIX)]
     lines = kept + [line_for(made) for made in wanted.values()]
     # texts.txt: "level|field|words", for the maps with a number of their own (200 or more)
-    try:
-        said = (realms / "texts.txt").read_text(encoding="utf-8").splitlines()
-    except OSError:
-        said = []
+    said = read_lines(realms / "texts.txt")
     words = [line for line in said if line.strip() and not line.partition("|")[0].startswith(PREFIX)]
     for level, made in wanted.items():
         if made["number"] < 200:

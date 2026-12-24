@@ -119,7 +119,8 @@ function showText(text, maps) {
   for (const problem of text.problems) parts.push(issue("Some text could not be combined", problem, { at: "mods-that-change-the-games-text" }));
   if (text.key) {
     const [kind, about] = text.key, needed = kind === "needed";
-    const field = make("input", { type: "password", placeholder: "Your game key (64 characters)" });
+    const typed = document.querySelector("#text input[type=password]")?.value || "";      // coming back to the window redraws this
+    const field = make("input", { type: "password", value: typed, placeholder: "Your game key (64 characters)" });
     field.style.width = "70%";
     const save = make("button", { textContent: "Save key", onclick: () => post("/key", JSON.stringify({ key: field.value })) });
     parts.push(issue(needed ? `${about} change the game's text` : "The game's text can't be read",
@@ -169,7 +170,6 @@ async function refresh() {
   $("when").textContent = state.early
     ? "Mods load while the game starts. Turn this off if the game crashes."
     : "Mods load on the main menu. F8 loads them by hand.";
-  $("launch").disabled = state.running;
   $("launch").textContent = state.running ? "Game running" : "Launch";
   warn(state.conflicts);
   showText(state.text, state.maps);
@@ -181,7 +181,8 @@ async function refresh() {
 async function add(files) {
   for (const file of files) {
     say("Adding " + file.name + "…");
-    await post("/install?name=" + encodeURIComponent(file.name), file);
+    try { await post("/install?name=" + encodeURIComponent(file.name), file); }
+    catch { say(file.name + " could not be added. Add a .pak or .zip file of up to 1 GB, not a folder."); }
   }
 }
 

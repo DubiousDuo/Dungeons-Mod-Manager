@@ -157,7 +157,8 @@ for name in ("NtSuspendProcess", "NtResumeProcess"):
 
 def find_pid():
     r = subprocess.run(["tasklist", "/FI", f"IMAGENAME eq {EXE}", "/FO", "CSV", "/NH"],
-                       capture_output=True, text=True, creationflags=subprocess.CREATE_NO_WINDOW)
+                       capture_output=True, text=True, errors="replace",
+                       creationflags=subprocess.CREATE_NO_WINDOW)
     for line in r.stdout.splitlines():
         parts = line.strip('"').split('","')
         if parts[0].lower() == EXE.lower():

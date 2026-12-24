@@ -96,7 +96,7 @@ def plan(root, folder, names, home, key):
             try:
                 table, _ = locres.parse(read_from(Path(folder) / (name + ".pak"), path))
                 mods.append((name, table))
-            except (ValueError, OSError) as problem:
+            except Exception as problem:            # any odd pak: named on the page, not the end of it
                 trouble = f"{name}'s text can't be read ({problem})"
                 break
         if trouble:
@@ -107,7 +107,7 @@ def plan(root, folder, names, home, key):
         except NeedsKey:
             out["key"] = ("needed", ", ".join(who[:-1]) + " and " + who[-1])
             continue
-        except (ValueError, OSError) as problem:
+        except Exception as problem:
             out["key"] = ("wrong", str(problem))
             continue
         layers = [(name, locres.changes(own, table)) for name, table in mods]
