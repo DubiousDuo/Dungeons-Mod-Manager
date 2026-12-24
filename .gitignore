@@ -10,3 +10,5 @@ dist/
 game_text/
 # your own loading clip: stays on this PC
 loading_clip.mp4
+# the guide: kept on this PC. build.bat still packs it into the program
+/web/guide.md

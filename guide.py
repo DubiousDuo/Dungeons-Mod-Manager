@@ -26,8 +26,10 @@ def words(text):
 
 
 def page(path):
+    path = Path(path)                           # the repository is without it, the download has it
+    text = path.read_text(encoding="utf-8") if path.is_file() else "# Guide\n\nThe guide comes with the download. This copy was made from the source, which is without it."
     out, parts, inside = [], [], []             # inside: the levels of the sections still open
-    for block in re.split(r"\n\s*\n", Path(path).read_text(encoding="utf-8").replace("\r\n", "\n").strip()):
+    for block in re.split(r"\n\s*\n", text.replace("\r\n", "\n").strip()):
         lines = block.split("\n")
         if heading := re.match(r"(#+) (.+)", lines[0]):
             level, title = len(heading[1]), heading[2]

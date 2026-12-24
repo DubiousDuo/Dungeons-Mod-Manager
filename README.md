@@ -31,7 +31,7 @@ For Lua and DLL mods, press **Install UE4SS** once.
 | Two mods change the same files | Nothing, unless something looks wrong. Then turn one of them off. |
 | My antivirus complains | Loading mods into a running game can look like malware. The source is here to check. |
 
-Everything else is in the [guide](web/guide.md), which is also in the app under **Guide**.
+Everything else is in the app, under **Guide**.
 
 ## Running from source
 
