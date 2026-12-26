@@ -35,13 +35,13 @@ has none.)
 
 The released `DungeonsModManager.exe` has SHA-256:
 
-`33CA87E031A5FEDA9381F2934FEA1967E1BF49D99BAA3C38287D52465FCC1FE9`
+`9EE4B7F37EF0B466010B5C7963B28F8BC3D554821E86B3F4CEA2735694856DAE`
 
 A build of your own will **not** have the same SHA-256: PyInstaller stores times in the file, and Git may change line
 endings on checkout. To compare what is inside, unpack both with `pyi-archive_viewer` (it comes with PyInstaller).
 
-Checked on 2026-12-20: a build from a fresh clone of commit `2c679a0` held the same list of parts as the released
-file. The only differences were line endings and build times.
+Checked on 2026-12-25: a build from a clean copy of this source held the same parts as the released file, with the same
+contents apart from build times. One part is only in the released file: `web\guide.md`, the text behind the **Guide** button.
 
 ## Why a scanner may flag it
 

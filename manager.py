@@ -33,6 +33,7 @@ FROZEN = getattr(sys, "frozen", False)      # running as the built .exe
 HERE = Path(__file__).resolve().parent      # the manager's own files; in the .exe, where they get unpacked to
 HOME = Path(sys.executable).resolve().parent if FROZEN else HERE     # what is kept between runs goes here
 SETTINGS = HOME / "settings.json"
+VERSION = "1.3"
 EXE = "Dungeons-Win64-Shipping.exe"
 STEAM_ID = "1672970"
 FIXES = ["--map-fix", "--world-fix", "--keep-alive", "--at-menu"]
@@ -453,7 +454,7 @@ def review(game):
 def state():
     root = find_game()
     if not root:
-        return {"game": None, "browse": window is not None}
+        return {"game": None, "browse": window is not None, "version": VERSION}
     game = Game(root)
     found = game.pak_mods()
     seen = review(game)
@@ -464,7 +465,7 @@ def state():
         except OSError:
             pass                                                # the game has it open: Launch does it
         _reviews["applied"] = _reviews["stamp"]
-    return {"game": str(root), "paks": found, "lua": game.lua_mods(),
+    return {"game": str(root), "version": VERSION, "paks": found, "lua": game.lua_mods(),
             "conflicts": paks.conflicts(game.paks, [m["name"] for m in found if m["on"]],
                                         handled={path.lower() for path in text["covered"]}),
             "text": {"merged": text["merged"], "clashes": text["clashes"][:40], "clash_count": len(text["clashes"]),

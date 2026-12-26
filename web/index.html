@@ -52,6 +52,7 @@
 <div id="lua"></div>
 <p><small id="where"></small></p>
 </div>
+<p><small id="version"></small></p>
 <dialog id="guideBox"><button id="guideClose">Close</button><iframe id="guidePage" title="Guide"></iframe></dialog>
 <script>
 const $ = id => document.getElementById(id);
@@ -160,6 +161,7 @@ async function refresh() {
   $("nogame").hidden = !!state.game;
   for (const part of document.querySelectorAll(".found")) part.hidden = !state.game;
   $("browse").hidden = !state.browse;
+  $("version").textContent = "Version " + state.version;
   if (!state.game) return;
   $("where").textContent = "Game: " + state.game;
   $("ue4ss").hidden = state.ue4ss;
