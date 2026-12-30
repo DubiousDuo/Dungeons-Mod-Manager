@@ -16,7 +16,7 @@ For Lua and DLL mods, press **Install UE4SS** once.
 
 ## What it does
 
-- Turns `.pak`, Lua and DLL mods on and off.
+- Turns `.pak`, Lua and DLL mods on and off, and deletes them.
 - Warns when mods clash, and says which one the game should use.
 - Combines mods that change the game's text, so they work together.
 - Marks the missions your mods change on the mission map.

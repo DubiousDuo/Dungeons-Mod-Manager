@@ -35,12 +35,12 @@ has none.)
 
 The released `DungeonsModManager.exe` has SHA-256:
 
-`9EE4B7F37EF0B466010B5C7963B28F8BC3D554821E86B3F4CEA2735694856DAE`
+`0BAD1C4F64B39F4D212B397F34A50B8C86BC7D3E57FE5F0CCF5EBCCD9F7C2281`
 
 A build of your own will **not** have the same SHA-256: PyInstaller stores times in the file, and Git may change line
 endings on checkout. To compare what is inside, unpack both with `pyi-archive_viewer` (it comes with PyInstaller).
 
-Checked on 2026-12-25: a build from a clean copy of this source held the same parts as the released file, with the same
+Checked on 2026-12-29: a build from a clean copy of this source held the same parts as the released file, with the same
 contents apart from build times. One part is only in the released file: `web\guide.md`, the text behind the **Guide** button.
 
 ## Why a scanner may flag it
@@ -62,7 +62,8 @@ contents apart from build times. One part is only in the released file: `web\gui
 - One download, only when you press **Install UE4SS**: the official UE4SS 4.0.0 release from GitHub, checked against a
   fixed SHA-256 before it is used. It sends nothing about you or your PC.
 - Reads the Windows registry to find Steam and WebView2.
-- Writes to the game folder: your mods, UE4SS, its own small mods, combined text, and the list of custom maps. It renames a
+- Writes to the game folder: your mods, UE4SS, its own small mods, combined text, and the list of custom maps. **Delete**
+  sends a mod to the Recycle Bin. It renames a
   `dwmapi.dll` there to `dwmapi.dll.off`, because that file would crash the game.
 - With a loading clip, swaps one of the game's splash videos and adds two lines to `Game.ini`, and puts both back.
 - Reads your AES key only if two text mods are on; it is saved in `settings.json` beside the program.

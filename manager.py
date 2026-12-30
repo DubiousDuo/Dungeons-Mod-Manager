@@ -2,7 +2,7 @@
 
 Standard library only, apart from the window. A small web page served to this PC alone (127.0.0.1) and shown in its own window (by
 pywebview, using Windows' Edge engine), or in the browser where that cannot be done. Turning a mod off renames or removes a
-marker; nothing is ever deleted except UE4SS's own empty "enabled.txt".
+marker. A mod you delete goes to the Recycle Bin.
 """
 import argparse
 import ctypes
@@ -33,7 +33,7 @@ FROZEN = getattr(sys, "frozen", False)      # running as the built .exe
 HERE = Path(__file__).resolve().parent      # the manager's own files; in the .exe, where they get unpacked to
 HOME = Path(sys.executable).resolve().parent if FROZEN else HERE     # what is kept between runs goes here
 SETTINGS = HOME / "settings.json"
-VERSION = "1.3"
+VERSION = "1.4"
 EXE = "Dungeons-Win64-Shipping.exe"
 STEAM_ID = "1672970"
 FIXES = ["--map-fix", "--world-fix", "--keep-alive", "--at-menu"]
@@ -100,6 +100,28 @@ def put(path, data):
     except BaseException:
         part.unlink(missing_ok=True)
         raise
+
+
+class FileOperation(ctypes.Structure):          # Windows' SHFILEOPSTRUCTW
+    _fields_ = [("window", ctypes.c_void_p), ("what", ctypes.c_uint), ("source", ctypes.c_wchar_p), ("target", ctypes.c_wchar_p),
+                ("flags", ctypes.c_ushort), ("stopped", ctypes.c_int), ("names", ctypes.c_void_p), ("title", ctypes.c_wchar_p)]
+
+
+def recycle(path):
+    """Send a file or a folder to the Recycle Bin. Where a drive has none, Windows itself asks before deleting for good."""
+    DELETE, SILENT, NO_QUESTIONS, TO_BIN, NO_ERRORS, WARN_IF_GONE = 3, 0x4, 0x10, 0x40, 0x400, 0x4000
+    job = FileOperation(window=ctypes.windll.user32.GetForegroundWindow(), what=DELETE, source=str(path) + "\0",     # it ends with two zeros
+                        flags=SILENT | NO_QUESTIONS | TO_BIN | NO_ERRORS | WARN_IF_GONE)
+    failed = ctypes.windll.shell32.SHFileOperationW(ctypes.byref(job))
+    if job.stopped and not failed:
+        raise Problem("Nothing was deleted.")
+    if failed or os.path.lexists(path):
+        raise Problem(f"Windows could not delete {path.name}. Close anything that uses it and try again.")
+
+
+def linked(path):
+    """Whether this only points to a file or folder kept somewhere else."""
+    return path.is_symlink() or path.is_junction()
 
 
 def save_settings(**changes):
@@ -169,7 +191,8 @@ class Game:
             return []
         found = [p for p in self.paks.rglob("*") if p.suffix.lower() in (".pak", ".pakdisabled") and p.is_file()
                  and p.stem != textmerge.MERGED]       # the combined text is the manager's own, not a mod
-        return [{"name": p.relative_to(self.paks).with_suffix("").as_posix(), "on": p.suffix.lower() == ".pak", "size": p.stat().st_size}
+        return [{"name": p.relative_to(self.paks).with_suffix("").as_posix(), "on": p.suffix.lower() == ".pak", "size": p.stat().st_size,
+                 "link": linked(p)}
                 for p in sorted(found, key=lambda p: str(p).lower())]
 
     def mods_txt(self):
@@ -187,7 +210,7 @@ class Game:
             script, dll = (folder / "Scripts" / "main.lua").is_file(), (folder / "dlls" / "main.dll").is_file()
             if folder.name in BUILT_IN or folder.name == caution.MOD or not (script or dll):
                 continue
-            out.append({"name": folder.name, "dll": dll,
+            out.append({"name": folder.name, "dll": dll, "link": linked(folder),
                         "on": (folder / "enabled.txt").exists() or listed.get(folder.name) == "1"})
         return out
 
@@ -201,7 +224,7 @@ class Game:
         if not old.exists():
             return
         if new.exists():
-            raise Problem(f"{name} is installed twice, on and off. Delete one in the mod folder.")
+            raise Problem(f"{name} is installed twice, on and off. Delete one of them.")
         old.rename(new)
 
     def set_lua(self, name, on):
@@ -217,6 +240,30 @@ class Game:
         line = re.compile(r"^([ \t]*" + re.escape(name) + r"[ \t]*:[ \t]*)[01]", re.M)
         if line.search(text):
             (self.lua / "mods.txt").write_bytes(line.sub(lambda m: m[1] + ("1" if on else "0"), text).encode("utf-8", errors="surrogateescape"))
+
+    # ---- deleting mods
+
+    def delete(self, kind, name, on):
+        """To the Recycle Bin. Of a mod that is only linked here, just the link goes, never the folder it points to."""
+        mods = self.pak_mods() if kind == "pak" else self.lua_mods()
+        if not any(m["name"] == name and m["on"] == on for m in mods):
+            raise Problem("That mod is no longer there.")
+        if running():
+            raise Problem("Close the game first.")
+        path = self.paks / (name + (".pak" if on else ".pakdisabled")) if kind == "pak" else self.lua / name
+        if linked(path):
+            home = os.path.realpath(path)
+            os.rmdir(path) if path.is_dir() else os.unlink(path)       # neither one follows the link
+            said = f"{name} removed. It was a link, so the mod itself is still in {home}."
+        else:
+            recycle(path)
+            said = f"{name} is in the Recycle Bin."
+        if kind != "pak":
+            text = self.mods_txt()
+            left = re.sub(r"(?m)^[ \t]*" + re.escape(name) + r"[ \t]*:[ \t]*[01][^\r\n]*(\r?\n|\Z)", "", text)
+            if left != text:
+                put(self.lua / "mods.txt", left.encode("utf-8", errors="surrogateescape"))
+        return said
 
     # ---- adding mods
 
@@ -239,7 +286,7 @@ class Game:
         taken = [n for n in paks if (self.paks / n).exists() or (self.paks / (n + "disabled")).exists()]
         taken += [n for n in lua if (self.lua / n).exists()]
         if taken:
-            raise Problem("Already installed: " + ", ".join(taken) + ". Remove the old one first.")
+            raise Problem("Already installed: " + ", ".join(taken) + ". Delete the old one first.")
         for name, content in paks.items():
             self.paks.mkdir(parents=True, exist_ok=True)
             put(self.paks / name, content)
@@ -507,6 +554,8 @@ def act(path, query, body):
         (game.set_pak if asked["kind"] == "pak" else game.set_lua)(asked["name"], bool(asked["on"]))
         return (f"{asked['name']} {'on' if asked['on'] else 'off'}." + (" Restart the game to apply." if running() else "")
                 + (" " + game.sync() if asked["kind"] == "pak" else ""))
+    if path == "/delete":
+        return (game.delete(asked["kind"], asked["name"], bool(asked["on"])) + " " + game.sync()).strip()
     if path == "/key":
         text = str(asked.get("key", "")).strip()
         if not text:

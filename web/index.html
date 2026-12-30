@@ -23,6 +23,9 @@
   #guideBox { width: min(820px, 94vw); height: 88vh; padding: 0; background: #15161c; color: inherit; border: 1px solid #45414f; border-radius: 8px; overflow: hidden; }
   #guideBox iframe { width: 100%; height: calc(100% - 46px); border: 0; display: block; }
   #guideClose { display: block; margin: 6px 8px 6px auto; padding: 3px 12px; }
+  #sure { max-width: min(420px, 90vw); background: #1d1c24; color: inherit; border: 1px solid #45414f; border-radius: 8px; overflow-wrap: anywhere; }
+  #sure::backdrop { background: #000a; }
+  #sureYes { background: #8a2f36; border-color: #b8464f; margin-right: 10px; }
   .conflict ul { text-align: left; margin: 4px 0 0; padding-left: 18px; color: #9d99aa; font-size: 13px; }
 </style>
 <h1>Dungeons Mod Manager</h1>
@@ -54,6 +57,8 @@
 </div>
 <p><small id="version"></small></p>
 <dialog id="guideBox"><button id="guideClose">Close</button><iframe id="guidePage" title="Guide"></iframe></dialog>
+<dialog id="sure"><b id="sureWhat"></b><p id="sureHow"></p>
+  <button id="sureYes">Delete</button><button id="sureNo" autofocus>Cancel</button></dialog>
 <script>
 const $ = id => document.getElementById(id);
 const say = text => $("message").textContent = text;
@@ -62,6 +67,7 @@ async function post(path, body) {
   const reply = await (await fetch(path, { method: "POST", headers: { "X-Manager": "1" }, body })).json();
   say(reply.message);
   await refresh();
+  return reply.ok;
 }
 
 function list(box, mods, kind) {
@@ -74,10 +80,25 @@ function list(box, mods, kind) {
     tick.onchange = () => post("/toggle", JSON.stringify({ kind, name: mod.name, on: tick.checked }));
     name.textContent = mod.name;
     size.textContent = mod.size === undefined ? (mod.dll ? "DLL" : "Lua") : (mod.size / 1048576).toFixed(1) + " MB";
-    row.append(tick, name, size);
+    const gone = document.createElement("button");
+    gone.textContent = "Delete";
+    gone.className = "open";
+    gone.onclick = event => { event.preventDefault(); askDelete(kind, mod); };     // the row itself is the on/off switch
+    row.append(tick, name, size, gone);
     return row;
   }));
   if (!mods.length) box.textContent = "None installed.";
+}
+
+function askDelete(kind, mod) {
+  $("sureWhat").textContent = `Delete ${mod.name}?`;
+  $("sureHow").textContent = mod.link ? "This is a link. Only the link goes, the mod itself stays where it is." : "It goes to the Recycle Bin.";
+  $("sureYes").onclick = async () => {
+    $("sure").close();
+    const done = await post("/delete", JSON.stringify({ kind, name: mod.name, on: mod.on }));
+    if (!done) $("message").scrollIntoView({ block: "center" });        // the list can be far below it
+  };
+  $("sure").showModal();
 }
 
 const make = (tag, props, ...parts) => {
@@ -190,6 +211,7 @@ async function add(files) {
 
 $("guide").onclick = () => openGuide();
 $("guideClose").onclick = () => $("guideBox").close();
+$("sureNo").onclick = () => $("sure").close();
 $("getue4ss").onclick = () => { say("Downloading UE4SS…"); post("/ue4ss", "{}"); };
 $("openpak").onclick = () => post("/open", JSON.stringify({ kind: "pak" }));
 $("openlua").onclick = () => post("/open", JSON.stringify({ kind: "lua" }));
